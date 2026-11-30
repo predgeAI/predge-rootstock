@@ -42,6 +42,10 @@ interface IAgentJobV2Window {
 contract PredgeNoObjectionEvaluator {
     bytes32 public constant CHECKLIST_TAG = keccak256("predge.rsk-poc.evidence-checklist.v1");
     bytes32 public constant RELEASE_TAG = keccak256("predge.rsk-poc.release-on-silence.v1");
+    /// @notice Most checklist items a job may commit. Keeps `releaseOnSilence` (re-encode, sha256 and a
+    ///         per-item loop) far below any block gas limit, so a submitted complete package can always be
+    ///         released. Real checklists have a handful of items.
+    uint256 public constant MAX_ITEMS = 256;
 
     IAgentJobV2 public immutable job;
     /// @notice The human reviewer (PoC: a test wallet; in production a Safe or an arbitration service).
@@ -78,6 +82,7 @@ contract PredgeNoObjectionEvaluator {
     error ObjectionPeriodRunning();
     error OnHold();
     error IncompletePackage();
+    error BadItemCount();
 
     constructor(address job_, address reviewer_, uint64 objectionPeriod_) {
         if (job_ == address(0) || reviewer_ == address(0)) revert ZeroAddress();
@@ -95,6 +100,7 @@ contract PredgeNoObjectionEvaluator {
     /// @notice The `specHash` a client must commit in `createJob` for a checklist of `items` entries.
     ///         Domain-separated by chain and by this evaluator.
     function specHashFor(bytes32 checklistDocHash, uint256 items) public view returns (bytes32) {
+        if (items == 0 || items > MAX_ITEMS) revert BadItemCount();
         return keccak256(abi.encode(CHECKLIST_TAG, block.chainid, address(this), checklistDocHash, items));
     }
 
@@ -110,6 +116,7 @@ contract PredgeNoObjectionEvaluator {
         view
         returns (bool)
     {
+        if (fileHashes.length == 0 || fileHashes.length > MAX_ITEMS) return false;
         IAgentJobV2.Job memory j = job.getJob(jobId);
         if (j.evaluator != address(this) || j.state != IAgentJobV2.State.Submitted || !j.hashedOnChain) return false;
         if (j.specHash != specHashFor(checklistDocHash, fileHashes.length)) return false;
@@ -117,7 +124,7 @@ contract PredgeNoObjectionEvaluator {
         for (uint256 i; i < fileHashes.length; ++i) {
             if (fileHashes[i] == bytes32(0)) return false;
         }
-        return fileHashes.length != 0;
+        return true;
     }
 
     function objectionOf(uint256 jobId) external view returns (Objection memory) {
@@ -137,6 +144,10 @@ contract PredgeNoObjectionEvaluator {
         if (objectionHash == bytes32(0)) revert ZeroHash();
         IAgentJobV2.Job memory j = _submitted(jobId);
         if (msg.sender != j.client) revert NotClient();
+        // The reviewer could never decide a job it is a party to (`resolve` reverts ReviewerIsParty), so an
+        // objection here would freeze the job until the client refund. Refuse it: the job stays on the
+        // silence path and a complete package is still released to the contractor.
+        if (reviewer == j.client || reviewer == j.provider) revert ReviewerIsParty();
         if (block.timestamp >= uint256(j.submittedAt) + objectionPeriod) revert ObjectionPeriodOver();
         Objection storage o = _objections[jobId];
         if (o.hash != bytes32(0)) revert AlreadyObjected();
