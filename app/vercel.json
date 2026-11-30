@@ -1,0 +1,5 @@
+{
+  "redirects": [
+    { "source": "/", "destination": "/job2.html", "permanent": false }
+  ]
+}
