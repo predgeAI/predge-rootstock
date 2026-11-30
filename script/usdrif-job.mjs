@@ -26,18 +26,21 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { readJobDeadlines } from "../sdk/deadlines.mjs";
 
-// RIF US Dollar on Rootstock testnet. Lower-cased on purpose: the explorer spelling
-// 0x8dbF326E12a9fF37ED6ddf75adA548c2640a6482 is the RSK (EIP-1191, chain 31) checksum, which ethers rejects.
-const USDRIF = getAddress("0x8dbf326e12a9ff37ed6ddf75ada548c2640a6482");
-const EXPLORER = "https://explorer.testnet.rootstock.io";
-const DEPLOY_FILE = new URL("../deploy/AgentJobERC20-USDRIF.json", import.meta.url).pathname;
+// NETWORK=mainnet switches to Rootstock mainnet (chainId 30); default is testnet (chainId 31).
+// RIF US Dollar addresses are lower-cased on purpose: the explorer spellings use the RSK (EIP-1191) checksum,
+// which ethers rejects. Testnet 0x8dbF…6482; mainnet 0x3A15…6E37 (dev.rootstock.io contract addresses, explorer token page).
+const MAINNET = process.env.NETWORK === "mainnet";
+const CHAIN_ID = MAINNET ? 30 : 31;
+const USDRIF = getAddress(MAINNET ? "0x3a15461d8ae0f0fb5fa2629e9da7d66a794a6e37" : "0x8dbf326e12a9ff37ed6ddf75ada548c2640a6482");
+const EXPLORER = MAINNET ? "https://explorer.rootstock.io" : "https://explorer.testnet.rootstock.io";
+const DEPLOY_FILE = new URL(MAINNET ? "../deploy/AgentJobERC20-USDRIF-mainnet.json" : "../deploy/AgentJobERC20-USDRIF.json", import.meta.url).pathname;
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : d; };
 const flag = (k) => rest.includes(`--${k}`);
-const RPC = opt("rpc", process.env.ROOTSTOCK_RPC || "https://public-node.testnet.rsk.co");
+const RPC = opt("rpc", process.env.ROOTSTOCK_RPC || (MAINNET ? "https://public-node.rsk.co" : "https://public-node.testnet.rsk.co"));
 const LOCAL = /127\.0\.0\.1|localhost/.test(RPC);
-const provider = new JsonRpcProvider(RPC, 31, { staticNetwork: true, cacheTimeout: -1 });
+const provider = new JsonRpcProvider(RPC, CHAIN_ID, { staticNetwork: true, cacheTimeout: -1 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------------ keys (never printed)
@@ -45,7 +48,9 @@ function loadKeys() {
   const dir = process.env.PREDGE_RSK_KEYS || join(homedir(), ".predge-rsk");
   const keys = {};
   const read = (f) => (existsSync(join(dir, f)) ? JSON.parse(readFileSync(join(dir, f), "utf8")) : null);
-  const dk = read("testnet-deployer.json"), rk = read("testnet-roles.json");
+  // Mainnet uses mainnet-deployer.json / mainnet-roles.json when present, otherwise the same key files as testnet.
+  const dk = (MAINNET && read("mainnet-deployer.json")) || read("testnet-deployer.json");
+  const rk = (MAINNET && read("mainnet-roles.json")) || read("testnet-roles.json");
   if (dk?.privateKey) keys.deployer = dk.privateKey;
   for (const r of ["client", "provider", "reviewer"]) if (rk?.[r]?.privateKey) keys[r] = rk[r].privateKey;
   const envFile = new URL("../.env", import.meta.url).pathname;
@@ -79,7 +84,8 @@ function deployed() {
 async function txo() { return { type: 0, gasPrice: (BigInt(await provider.send("eth_gasPrice", [])) * 12n) / 10n }; }
 function guardWrite() {
   const net = provider._network?.chainId;
-  if (!LOCAL && process.env.CONFIRM_TESTNET !== "rootstock-testnet") throw new Error("writes to the public testnet need CONFIRM_TESTNET=rootstock-testnet");
+  if (!LOCAL && MAINNET && process.env.CONFIRM_MAINNET !== "rootstock-mainnet") throw new Error("writes to Rootstock MAINNET need CONFIRM_MAINNET=rootstock-mainnet");
+  if (!LOCAL && !MAINNET && process.env.CONFIRM_TESTNET !== "rootstock-testnet") throw new Error("writes to the public testnet need CONFIRM_TESTNET=rootstock-testnet");
   return net;
 }
 async function waitTx(label, txp) {
@@ -94,7 +100,7 @@ async function waitTx(label, txp) {
 async function act(label, from, to, data) {
   const w = walletFor(from);
   if (!w) {
-    console.log(`\n[${label}] must be signed by ${from} (not a key this script holds). Send from that wallet on Rootstock testnet (chainId 31):`);
+    console.log(`\n[${label}] must be signed by ${from} (not a key this script holds). Send from that wallet on Rootstock (chainId ${CHAIN_ID}):`);
     console.log(JSON.stringify({ from, to, value: "0", data }, null, 2));
     return null;
   }
@@ -133,7 +139,7 @@ const commands = {
     const ef = new ContractFactory(E.abi, E.bytecode.object, dep);
     const ev = await ef.deploy(jobAddr, reviewer, period, o);
     await waitTx("deploy PredgeNoObjectionEvaluator", Promise.resolve(ev.deploymentTransaction()));
-    const rec = { chainId: 31, token, tokenSymbol: await new Contract(token, ERC20_ABI, provider).symbol(), agentJobERC20: jobAddr, evaluator: await ev.getAddress(), reviewer,
+    const rec = { chainId: CHAIN_ID, token, tokenSymbol: await new Contract(token, ERC20_ABI, provider).symbol(), agentJobERC20: jobAddr, evaluator: await ev.getAddress(), reviewer,
       evaluationWindowSeconds: Number(window), objectionPeriodSeconds: Number(period), deployer: dep.address,
       deployTxs: { agentJobERC20: job.deploymentTransaction().hash, evaluator: ev.deploymentTransaction().hash }, deployedAt: new Date().toISOString(),
       compiler: "solc 0.8.26, optimizer 200 runs, evm cancun (foundry.toml)" };
