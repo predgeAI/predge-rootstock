@@ -8,7 +8,7 @@ import { rpcChain } from "./_lib/chain.mjs";
 export const DEFAULTS = {
   rpc: "https://public-node.testnet.rsk.co",
   escrow: "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0",
-  evaluator: "0xca4E20f5903f795374B96331011Aaa24C45f6316",
+  evaluator: "0x0348d816f1F131AcCE179b113c9b75A552483a25",
 };
 
 let handlerP;

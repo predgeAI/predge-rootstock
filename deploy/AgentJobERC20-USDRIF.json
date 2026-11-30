@@ -3,15 +3,32 @@
   "token": "0x8dbf326e12a9fF37ED6DDF75adA548C2640A6482",
   "tokenSymbol": "USDRIF",
   "agentJobERC20": "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0",
-  "evaluator": "0xca4E20f5903f795374B96331011Aaa24C45f6316",
+  "evaluator": "0x0348d816f1F131AcCE179b113c9b75A552483a25",
   "reviewer": "0x2a0cd8CF5d9370E9F994D9202d711502686fF6A9",
   "evaluationWindowSeconds": 2073600,
   "objectionPeriodSeconds": 864000,
   "deployer": "0x2D34830dF17c92B01b51c1dcF4c29CD8C53BC28b",
   "deployTxs": {
     "agentJobERC20": "0xc83974a532ebe485933107f493a5bf4fcc725739fbb3d712749ae47d4ba8f024",
-    "evaluator": "0x36d45cd6522cad92779bde1152b8a33b0026cfb0eb7d07f70d047aa3d891955b"
+    "evaluator": "0x6bee28209f4936b26b6663816ca17fa2d3457e62f149e07ce60da2fe11c93565"
   },
   "deployedAt": "2026-11-23T13:27:21.139Z",
-  "compiler": "solc 0.8.26, optimizer 200 runs, evm cancun (foundry.toml)"
+  "compiler": "solc 0.8.26, optimizer 200 runs, evm cancun (foundry.toml)",
+  "evaluatorDeployedAt": "2026-11-30T14:21:10.882Z",
+  "previousEvaluators": [
+    "0xca4E20f5903f795374B96331011Aaa24C45f6316"
+  ],
+  "evaluatorSmoke": {
+    "jobId": 2,
+    "amountUSDRIF": "1",
+    "path": "create, submit, object, resolve (pay), withdraw",
+    "txs": {
+      "approve": "0xfe0b59745347d668b8dc40caa9d59ee2876de3385b2ee6eb6be1b708589a4c31",
+      "createJob": "0xaf4602519d4e8c211134db355336565bb2e45e7e8c67bb8093aa12a6c80fbb14",
+      "submit": "0x7bc51f76ff3b07279598a70968dee45147ae0c98c1f68d8ee729312a5fe2bc23",
+      "object": "0xdd9f23efac8a90b2c9934216ad2c6214987d889c8fdc20345dcaa4188e65690c",
+      "resolvePay": "0x19b57e5e76095b77f993d8fbc5c78e09a9f738f8d92781b0a383f87a63fc0bd9",
+      "withdraw": "0x7e001f59c010c9dbbbc3fbe5e10e9202d4dcbeef97213a8a688c806fd97ac6f6"
+    }
+  }
 }

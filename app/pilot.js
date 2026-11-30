@@ -17,7 +17,7 @@ export const CFG = {
   JOB_ADDR: (isLocal && params.get("escrow")) || "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0",
   // USDRIF, lower-cased: the explorer spelling uses the Rootstock EIP-1191 checksum, which ethers rejects.
   TOKEN_ADDR: "0x8dbf326e12a9ff37ed6ddf75ada548c2640a6482",
-  EVALUATOR: (isLocal && params.get("evaluator")) || "0xca4E20f5903f795374B96331011Aaa24C45f6316",
+  EVALUATOR: (isLocal && params.get("evaluator")) || "0x0348d816f1F131AcCE179b113c9b75A552483a25",
   API: "/api/case",
 };
 export const FORK = CFG.RPC !== PUBLIC_RPC;

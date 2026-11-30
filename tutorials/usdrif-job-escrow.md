@@ -8,7 +8,8 @@ and payout, all in USDRIF. Everything here is Rootstock **testnet** (chainId 31)
 |---|---|
 | USDRIF (RIF US Dollar, 18 decimals) | `0x8dbF326E12a9fF37ED6ddf75adA548c2640a6482` |
 | AgentJobERC20 | `0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0` |
-| PredgeNoObjectionEvaluator | `0xca4E20f5903f795374B96331011Aaa24C45f6316` |
+| PredgeNoObjectionEvaluator (v2, Savant fixes, from 30 Nov 2026) | `0x0348d816f1F131AcCE179b113c9b75A552483a25` |
+| PredgeNoObjectionEvaluator v1 (jobs created before 30 Nov 2026) | `0xca4E20f5903f795374B96331011Aaa24C45f6316` |
 | Reviewer (Predge test wallet) | `0x2a0cd8CF5d9370E9F994D9202d711502686fF6A9` |
 
 The USDRIF address above is written with Rootstock's EIP-1191 checksum. In ethers or Solidity, use the
