@@ -142,6 +142,28 @@ const commands = {
     console.log(JSON.stringify(rec, null, 2));
   },
 
+  // A new evaluator on the EXISTING AgentJobERC20 (the evaluator is chosen per job at createJob, so jobs already
+  // created keep the evaluator they were created with). The previous record is kept as <file>.<deployedAt date>.json.
+  async "deploy-evaluator"() {
+    guardWrite();
+    const dep = W.deployer ?? (() => { throw new Error("no deployer key (PREDGE_RSK_KEYS/testnet-deployer.json or PRIVATE_KEY in .env)"); })();
+    const f = opt("deploy-file", DEPLOY_FILE);
+    const prev = JSON.parse(readFileSync(f, "utf8"));
+    const objectionDays = Number(opt("objection-days", prev.objectionPeriodSeconds / 86400));
+    const reviewer = getAddress(opt("reviewer", prev.reviewer));
+    const o = await txo();
+    const E = art("PredgeNoObjectionEvaluator");
+    const ev = await new ContractFactory(E.abi, E.bytecode.object, dep).deploy(prev.agentJobERC20, reviewer, BigInt(Math.round(objectionDays * 86400)), o);
+    await waitTx("deploy PredgeNoObjectionEvaluator", Promise.resolve(ev.deploymentTransaction()));
+    const archive = f.replace(/\.json$/, `.${prev.deployedAt.slice(0, 10)}.json`);
+    if (!existsSync(archive)) writeFileSync(archive, JSON.stringify(prev, null, 2) + "\n");
+    const rec = { ...prev, evaluator: await ev.getAddress(), reviewer, objectionPeriodSeconds: Math.round(objectionDays * 86400),
+      deployTxs: { ...prev.deployTxs, evaluator: ev.deploymentTransaction().hash },
+      evaluatorDeployedAt: new Date().toISOString(), previousEvaluators: [...(prev.previousEvaluators ?? []), prev.evaluator] };
+    writeFileSync(f, JSON.stringify(rec, null, 2) + "\n");
+    console.log(JSON.stringify(rec, null, 2));
+  },
+
   async evidence() {
     const cl = opt("checklist"), list = opt("files"), out = opt("out");
     if (!cl || !list || !out) throw new Error("--checklist <file> --files a,b+c,... --out <file> required");

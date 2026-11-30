@@ -12,7 +12,7 @@ import { fsStore } from "../app/api/_lib/store.mjs";
 
 const core = makeCore(ethers);
 const client = ethers.Wallet.createRandom(), contractor = ethers.Wallet.createRandom(), reviewer = ethers.Wallet.createRandom(), stranger = ethers.Wallet.createRandom();
-const ESCROW = "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0", EVALUATOR = "0xca4E20f5903f795374B96331011Aaa24C45f6316";
+const ESCROW = "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0", EVALUATOR = "0x0348d816f1F131AcCE179b113c9b75A552483a25";
 const now = () => Math.floor(Date.now() / 1000);
 
 // mock chain: jobs the test "creates"
