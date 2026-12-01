@@ -241,14 +241,72 @@ export function bindFileOpen(root, onMsg) {
       const sha = ethers.sha256(new Uint8Array(await blob.arrayBuffer()));
       const ok = sha === b.dataset.open;
       onMsg?.(ok ? "ok" : "err", t(ok ? "file.hashOk" : "file.hashBad", { name: esc(b.dataset.name) }));
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.target = "_blank"; a.rel = "noopener";
-      if (!/^(image\/|application\/pdf|text\/plain)/.test(blob.type)) a.download = b.dataset.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      // Shown in the page itself: in-app wallet browsers (MetaMask mobile on iOS) block a new tab
+      // opened from a blob: URL after an await, so the file never appeared there.
+      await showFileViewer(blob, b.dataset.name);
     } catch (e) { onMsg?.("err", explain(e)); }
   });
+}
+
+const PDFJS = { src: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", sri: "sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e", worker: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js" };
+let pdfjsReady = null;
+function loadPdfJs() {
+  pdfjsReady ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = PDFJS.src; s.integrity = PDFJS.sri; s.crossOrigin = "anonymous";
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS.worker; resolve(window.pdfjsLib); };
+    s.onerror = () => { pdfjsReady = null; reject(new Error("pdf viewer failed to load")); };
+    document.head.appendChild(s);
+  });
+  return pdfjsReady;
+}
+/** Full-screen viewer for a private case file: PDF pages drawn on canvases, images, video, plain text. */
+export async function showFileViewer(blob, name) {
+  document.querySelector(".file-viewer")?.remove();
+  const url = URL.createObjectURL(blob);
+  const wrap = document.createElement("div");
+  wrap.className = "file-viewer";
+  wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  wrap.innerHTML = `<div class="fv-bar"><b class="fv-name"></b><span class="fv-actions"><a class="fv-open" target="_blank" rel="noopener">${esc(t("viewer.open"))}</a> <a class="fv-dl">${esc(t("viewer.download"))}</a> <button type="button" class="fv-close">${esc(t("viewer.close"))}</button></span></div><div class="fv-body"><p class="hint">${esc(t("viewer.loading"))}</p></div>`;
+  wrap.querySelector(".fv-name").textContent = name;
+  wrap.querySelector(".fv-open").href = url;
+  const dl = wrap.querySelector(".fv-dl"); dl.href = url; dl.download = name;
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  wrap.querySelector(".fv-close").addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(wrap);
+  const body = wrap.querySelector(".fv-body");
+  const type = blob.type || "";
+  try {
+    if (type === "application/pdf") {
+      const pdfjs = await loadPdfJs();
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+      body.innerHTML = "";
+      const width = Math.min(body.clientWidth || window.innerWidth, 1000) - 16;
+      for (let n = 1; n <= doc.numPages; n++) {
+        if (!wrap.isConnected) return;
+        const page = await doc.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const scale = width / base.width, dpr = window.devicePixelRatio || 1;
+        const vp = page.getViewport({ scale: scale * dpr });
+        const c = document.createElement("canvas");
+        c.width = vp.width; c.height = vp.height; c.style.width = `${Math.floor(vp.width / dpr)}px`;
+        body.appendChild(c);
+        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      }
+    } else if (type.startsWith("image/")) {
+      body.innerHTML = ""; const img = document.createElement("img"); img.src = url; img.alt = name; body.appendChild(img);
+    } else if (type === "video/mp4") {
+      body.innerHTML = ""; const v = document.createElement("video"); v.src = url; v.controls = true; v.playsInline = true; body.appendChild(v);
+    } else if (type === "text/plain") {
+      body.innerHTML = ""; const pre = document.createElement("pre"); pre.textContent = await blob.text(); body.appendChild(pre);
+    } else {
+      body.innerHTML = `<p class="hint">${esc(t("viewer.noPreview"))}</p>`;
+    }
+  } catch (e) {
+    body.innerHTML = `<p class="hint">${esc(t("viewer.failed"))}</p>`;
+  }
 }
 export function recordWho(st, signer) {
   const s = lc(signer);

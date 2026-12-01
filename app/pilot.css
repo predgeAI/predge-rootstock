@@ -88,3 +88,14 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
   table.cl thead { display: none; } table.cl tr { display: block; border-bottom: 1px solid var(--line); padding: 6px 0; } table.cl td { display: block; border: 0; padding: 3px 0; }
   table.cl td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); }
 }
+
+/* in-page file viewer (works inside wallet in-app browsers) */
+.file-viewer { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgba(17, 17, 17, 0.96); color: #fff; }
+.file-viewer .fv-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #333; }
+.file-viewer .fv-name { overflow-wrap: anywhere; }
+.file-viewer .fv-actions a, .file-viewer .fv-actions button { color: #fff; margin-left: 10px; font: inherit; }
+.file-viewer .fv-close { background: #fff; color: #111 !important; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.file-viewer .fv-body { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.file-viewer .fv-body canvas, .file-viewer .fv-body img, .file-viewer .fv-body video { max-width: 100%; height: auto; background: #fff; }
+.file-viewer .fv-body pre { white-space: pre-wrap; max-width: 1000px; width: 100%; background: #fff; color: #111; padding: 12px; }
+.file-viewer .hint { color: #ccc; }
