@@ -1,0 +1,58 @@
+{
+  "chainId": 31,
+  "txs": {
+    "fund_client_usdrif": "0xfca41c648513446e5aadf7a756672c58ded1e4aa610ab05c86ee715609a103ef",
+    "fund_client_rbtc": "0x54a872b805993decd3fd6c59f0eda88a085357810965890081937dde874a16fe",
+    "fund_provider_rbtc": "0x4a4a0d791cddf3abeeee9b216dcb3ca3e8a556199ed3e31eb159d4da2b97541a",
+    "deploy_testArbitrator": "0x0861f3bf705d27d30ed6a12b3fabfa3982cad17772010e4c074fba5a0cdfb267",
+    "deploy_adapter": "0x874423661a7642be835fa58e0ec8274177d7ed8431eb23709ad1b86ad4bf9d3e",
+    "caseA_answer0_pays_contractor_approve": "0xce39fae5def14da997fd2ae4d41cf08880238972d77f2217ab849839b54d2a02",
+    "caseA_answer0_pays_contractor_createJob": "0x1f46b2256d734eb749c2ec167d448aaa406d3e74e46d24d3ce58c2679d063cdc",
+    "caseA_answer0_pays_contractor_submit": "0xdca8efbd6df8eb53b34071e8c79e13bf6844aeb8d6bfa9bd947e07d22621e468",
+    "caseA_answer0_pays_contractor_object": "0x235df7b372b7c77708981f32f58cf6568603c6a4436951127ab8d0383d2d1891",
+    "caseA_answer0_pays_contractor_requestArbitration": "0x98127d6fe399153359e0cd0d99b43dbf3a91217abd9056e8e27974d55e204872",
+    "caseA_answer0_pays_contractor_submitAnswer0": "0x676cb366d4afe9ee22b8a1fda5628a4f1c0360ec5ec834abd42c8e14bbc308c4",
+    "caseA_answer0_pays_contractor_executeAnswer": "0xd4a21691f85692511118e466acc39eacd5e2a3e82b3a3017804103f85f74fe45",
+    "caseB_arbitrated_1_refunds_client_approve": "0x56cf4f5785d8a56b47f34081378b7a58e8c8e013aa46091bbfa821f4dc628df9",
+    "caseB_arbitrated_1_refunds_client_createJob": "0x2bf15e8eb30e1fb2d67fb1b9f78aaf5caaebb2a7d9ae914c67a2770fddcda3ed",
+    "caseB_arbitrated_1_refunds_client_submit": "0xf3b883f3cac61830f191e87971f16b853b60a9e50d3422b5285568c9bd61f3ca",
+    "caseB_arbitrated_1_refunds_client_object": "0xc5bde35c981a4c2b396b7a61729d51e2bf22d3afdd1d69eb3a0cc32c981eb35a",
+    "caseB_arbitrated_1_refunds_client_requestArbitration": "0x530365ab3f1ca13de2521f8d50e3860dd847c119ec9da39c706ddfff0fb5a9ac",
+    "caseB_arbitrated_1_refunds_client_submitAnswer0": "0x392a0eb68faa43f52abeac1cb7c7270ffa280d7d37b4e3b77ac5f07adb2eefaf",
+    "caseB_arbitrated_1_refunds_client_arbitrationRequest": "0x520cd64b8608a306eb6941374b9218448c8349d28ab3861db2c90467e31e6312",
+    "caseB_arbitrated_1_refunds_client_arbitratorRules": "0x3de21f6db733fd0c08bdecc7c1a76d62e8c2421ec31911ddac31356e5aa3a7f0",
+    "caseB_arbitrated_1_refunds_client_executeAnswer": "0x21054a5b6dde665e0d4e7d763805145f6c98071bb961303731154ce74d64f921",
+    "caseA_provider_withdraw": "0x4060dde4df49f0c21e0ebe7fd90ded3177c3af0ca4d13dbf7ccabf455a43167c",
+    "caseB_client_withdraw": "0x31261b94e1d7a106f0d8d38acb01e2dbd03ac752e9838fcb6d8d9f52ec94a5ec"
+  },
+  "testArbitrator": "0xaEe11e630B85Aa36DBAfa089B2Fc273Fa1aC2CEE",
+  "adapter": "0xe423203F17E19C7ECd6d774039385351474f879E",
+  "evaluator": "0x04C9765C369e411E996fe588c868d1Aff88F269a",
+  "realityEth": "0xD9C19E152948FF34A817c75D022af9b7Ac8BD5bA",
+  "escrow": "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0",
+  "token": "0x8dbf326e12a9fF37ED6DDF75adA548C2640A6482",
+  "policyURI": "https://github.com/predgeAI/predge-rootstock/blob/9398be384ebba0153ca50350aba4746d177df5e2/docs/kleros/staged-payment-policy.md",
+  "policySha256": "0xde3eed500dc8c6f26f913ad29ea48b35be3bf0e84369d0c7d2c53c73b3e8f30a",
+  "objectionPeriodSeconds": 864000,
+  "answerTimeoutSeconds": 300,
+  "minBondWei": "1000000000000",
+  "deployer": "0x657FC20C8ED9B0500D88df9378Dd1B0e3188d519",
+  "compiler": "solc 0.8.26, optimizer 200 runs, evm cancun (foundry.toml)",
+  "caseA_answer0_pays_contractor": {
+    "jobId": 6,
+    "questionId": "0x1f14fd356c2feb5aaacdce45b1f832a6ec4708d4e8f088c6d65430c7fb5f38c2",
+    "finalAnswer": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "finalState": "Completed"
+  },
+  "caseB_arbitrated_1_refunds_client": {
+    "jobId": 7,
+    "questionId": "0xb324e3bfcc66d864fe444786c88621a9b5785ea48cd10eb7ed17837263f9379e",
+    "finalAnswer": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "finalState": "Rejected"
+  },
+  "finalBalances": {
+    "client": "1000000000000000000",
+    "provider": "2000000000000000000"
+  },
+  "completedAt": "2026-12-13T15:05:41.765Z"
+}
