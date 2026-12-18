@@ -96,6 +96,30 @@ npm run demo
 npm run bond:demo
 ```
 
+## Trust assumptions: the validator key
+
+Everything upstream of the verdict is enforced on chain: only the provider can submit, the deadline is
+enforced, the deliverable hash is checked on chain, and the evaluator cannot be the client or the
+provider. The verdict side is different. `PredgeValidatorBond` has one `validator` address, and the
+`owner` can replace it at any time with `setValidator` (it emits `ValidatorUpdated`). Concretely:
+
+- One key records every verdict (`recordScore`) and posts every bond (`stakeAndCommit`). A wrong
+  verdict can always be slashed by anyone who submits the delivered bytes (`challenge`), but a
+  verdict that is never recorded cannot be challenged, so a stalled or lost validator key stalls
+  scoring.
+- A rotation applies to stakes already in flight. After `setValidator`, the old key can no longer
+  record a score or reclaim, and `reclaim` pays the bond to the *current* validator, not to the one
+  that staked it. A challenge keeps working across a rotation, because it does not depend on who
+  the validator is.
+- So the owner key is a trust point: it can't change a recorded verdict or block a challenge, but it
+  can choose who scores pending stakes and who receives bonds that run out their dispute window.
+
+Before mainnet we plan to: rotate only when no stake is open (`totalBonded == 0` is checkable on
+chain), put the owner key behind a multisig with a timelock on `setValidator`, and record the
+staking validator per stake so a reclaim always returns the bond to whoever posted it. Until then,
+treat the owner as a trusted party and check `ValidatorUpdated` events before relying on a verdict.
+Thanks to Ahmed Ayman for pointing this out.
+
 ## Positioning — what this is and isn't
 
 - ✅ Complementary to Lightning Labs' L402 (payment on Lightning, verdict on Bitcoin sidechain).
