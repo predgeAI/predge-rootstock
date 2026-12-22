@@ -10,7 +10,7 @@
     "deploy-validator": "node script/deploy-validator.mjs",
     "deploy-bond": "node script/deploy-bond.mjs",
     "deploy-job": "node script/deploy-job.mjs",
-    "deploy-all": "node script/deploy-usdc.mjs && node script/deploy-validator.mjs && node script/deploy-bond.mjs && node script/deploy-job.mjs",
+    "deploy-all": "node script/deploy-usdc.mjs && node script/deploy-validator.mjs && node script/deploy-job.mjs && node script/deploy-bond.mjs",
     "demo": "node demo.mjs",
     "test": "node --test test/*.mjs",
     "test:sol": "forge test",

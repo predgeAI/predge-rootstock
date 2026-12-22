@@ -14,9 +14,9 @@ sha256-verifiable acceptance test — on Rootstock, where the bond is denominate
 
 Rootstock's native token — **rBTC** — is Bitcoin brought over the 2-way peg, secured by ~80% of Bitcoin
 hashrate via merge-mining. When a Predge validator stakes `msg.value` behind a verdict on Rootstock, the
-capital at risk is literally Bitcoin. If the validator lies, anyone submits the actually-delivered bytes,
-the contract recomputes `sha256` on-chain (precompile `0x02`, bit-identical to Ethereum), and the Bitcoin
-bond transfers to the challenger. No arbiter, no DAO vote, no keeper signature. The only pre-committed
+capital at risk is literally Bitcoin. The provider commits the sha256 of its work to the job contract. If the
+validator's verdict contradicts that hash, anyone can call `challenge` and the Bitcoin bond transfers to them.
+The challenger supplies no evidence, so there is nothing to forge. No arbiter, no DAO vote, no keeper signature. The only pre-committed
 material is the acceptance test — hashed and chain-timestamped *before* the work exists, so a verdict
 provably cannot be reverse-engineered from the result.
 
@@ -33,8 +33,9 @@ settlement in one stack.)
   the standard leaves open: the response reverts unless the request was recorded first, and is written
   exactly once. Any ERC-8004 consumer settles against it with no adapter.
 - **`PredgeValidatorBond`** — the validator stakes native rBTC (= Bitcoin) behind every verdict; anyone
-  can slash a dishonest verdict on-chain via the sha256 precompile against the deterministic acceptance
-  test. Honest verdicts are unslashable. Validator reclaims after a dispute window.
+  can slash a verdict that contradicts the hash the provider submitted to `AgentJob`. A challenge against a
+  verdict that matches it reverts. The validator reclaims after a dispute window that starts at the verdict.
+  Contracts deployed before 22 December 2026 did not hold this, see [the fix](#bond-contract-fix-22-december-2026).
 - **`AgentJob`** — a minimal ERC-8183 job (`createJob` / `submit` / `complete` / `reject`, evaluator-gated
   signatures preserved) where the *client* names Predge as the independent evaluator, escrows rBTC, and
   the evaluator settles on the committed test — closing the "client is also the evaluator" hole.
@@ -48,7 +49,8 @@ and the bond/escrow layer uses native rBTC — the paid-token layer is separate 
 | Contract | Address |
 |---|---|
 | PredgeAgentValidator | [`0x7041Ed7B6D33F6A8D2605b120194645765d67a85`](https://explorer.testnet.rootstock.io/address/0x7041Ed7B6D33F6A8D2605b120194645765d67a85) |
-| PredgeValidatorBond  | [`0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2`](https://explorer.testnet.rootstock.io/address/0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2) |
+| PredgeValidatorBond (from 22 Dec 2026, one-day dispute window) | [`0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0`](https://explorer.testnet.rootstock.io/address/0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0) |
+| PredgeValidatorBond, old, **do not use** | [`0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2`](https://explorer.testnet.rootstock.io/address/0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2) |
 | AgentJob             | [`0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E`](https://explorer.testnet.rootstock.io/address/0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E) |
 | MockUSDC (demo)      | [`0x34f4B3Eac9c24448e2BB7623016CDA85487474AB`](https://explorer.testnet.rootstock.io/address/0x34f4B3Eac9c24448e2BB7623016CDA85487474AB) |
 | AgentJobERC20 (USDRIF escrow) | [`0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0`](https://rootstock-testnet.blockscout.com/address/0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0) |
@@ -92,7 +94,7 @@ npm run deploy-all
 # End-to-end demo: agent pays MockUSDC per call, validator scores, escrow settles.
 npm run demo
 
-# The killer demo: honest verdict is unslashable; a lie loses its BITCOIN bond on-chain.
+# A challenge against an honest verdict reverts; a false verdict loses its bond on-chain.
 npm run bond:demo
 ```
 
@@ -103,22 +105,33 @@ enforced, the deliverable hash is checked on chain, and the evaluator cannot be 
 provider. The verdict side is different. `PredgeValidatorBond` has one `validator` address, and the
 `owner` can replace it at any time with `setValidator` (it emits `ValidatorUpdated`). Concretely:
 
-- One key records every verdict (`recordScore`) and posts every bond (`stakeAndCommit`). A wrong
-  verdict can always be slashed by anyone who submits the delivered bytes (`challenge`), but a
-  verdict that is never recorded cannot be challenged, so a stalled or lost validator key stalls
-  scoring.
-- A rotation applies to stakes already in flight. After `setValidator`, the old key can no longer
-  record a score or reclaim, and `reclaim` pays the bond to the *current* validator, not to the one
-  that staked it. A challenge keeps working across a rotation, because it does not depend on who
-  the validator is.
-- So the owner key is a trust point: it can't change a recorded verdict or block a challenge, but it
-  can choose who scores pending stakes and who receives bonds that run out their dispute window.
+- One key records every verdict (`recordScore`) and posts every bond (`stakeAndCommit`). A verdict that
+  contradicts the provider's submission can be slashed by anyone (`challenge`), but a verdict that is
+  never recorded cannot be challenged. If the provider has submitted and the validator never scores, the
+  bond stays locked in the contract.
+- A bond belongs to the key that posted it. After `setValidator`, only that key can score, release or
+  reclaim it; the new key can only post new bonds. If the old key is lost, its open bonds are stuck.
+- The bond trusts the `AgentJob` address fixed at deploy time, and the hash the provider submits there.
+  It does not check that the delivered bytes match that hash. A validator and a provider who work
+  together can agree on any hash, so the bond protects against a lying validator, not against collusion.
 
-Before mainnet we plan to: rotate only when no stake is open (`totalBonded == 0` is checkable on
-chain), put the owner key behind a multisig with a timelock on `setValidator`, and record the
-staking validator per stake so a reclaim always returns the bond to whoever posted it. Until then,
-treat the owner as a trusted party and check `ValidatorUpdated` events before relying on a verdict.
-Thanks to Ahmed Ayman for pointing this out.
+Before mainnet we plan to put the owner key behind a multisig with a timelock on `setValidator`.
+Thanks to Ahmed Ayman for pointing out the rotation problem.
+
+### Bond contract fix, 22 December 2026
+
+The earlier `PredgeValidatorBond` had two serious bugs:
+
+1. **The dispute window ran from the stake, not from the verdict.** A validator could wait it out, record
+   a false verdict and reclaim at once. Reported by Delynith.
+2. **`challenge` accepted any bytes from the caller.** Anyone could slash an honest "delivered" verdict
+   by submitting garbage. So our claim that honest verdicts could not be slashed was wrong.
+
+The new contract starts the window at the verdict and reads the deliverable hash from `AgentJob`. It also
+requires the bond before the work is submitted, takes a verdict only after it is submitted, keeps each
+bond with the key that posted it, and returns the bond through `release` if nothing was ever submitted.
+The old testnet contract holds no funds and cannot be upgraded. Tests: `test/bond/`. This contract has
+not had an external audit.
 
 ## Positioning — what this is and isn't
 
@@ -139,7 +152,7 @@ Thanks to Ahmed Ayman for pointing this out.
   in `lib/rsk.mjs`; contracts are unchanged from the Arc deployment.
 - **Cancun EVM shipped in Rootstock's Lovell hardfork (Feb 2024)** — PUSH0, MCOPY, TLOAD/TSTORE, BASEFEE
   all available; `solc ^0.8.24` with `evmVersion: "cancun"` compiles and deploys clean.
-- **Precompile `0x02` SHA-256 is bit-identical** to Ethereum — the trustless slash mechanism works as-is.
+- **Precompile `0x02` SHA-256 is bit-identical** to Ethereum. The bond compares hashes and no longer calls it.
 - **`block.timestamp`** — ~30s block time, monotonic-nondecreasing (RSKJ enforces `parent.ts <= block.ts`).
   Not Bitcoin's timestamp; treat as Ethereum-equivalent.
 

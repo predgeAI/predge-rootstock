@@ -7,17 +7,18 @@
 // space ships that: not aibtcdev, not stx402-agents, not x402-recourse-stacks, not any of the
 // 5+ x402-on-Rootstock repos.
 //
-// Because the acceptance test is deterministic (sha256 over the delivered bytes), the slash
-// is trustless — anyone submits the actual delivered bytes and the contract recomputes the
-// hash on-chain. No arbiter, no DAO vote, no keeper signature. An honest verdict is
-// unslashable; a dishonest one loses its Bitcoin stake to whoever proves it wrong.
+// The acceptance test is deterministic: the provider submits the sha256 of its work to the
+// job contract, and the bond compares it with the hash the validator committed before the
+// work. A challenger supplies no evidence, so there is nothing to forge. An honest verdict
+// can't be slashed; a dishonest one loses its Bitcoin stake to whoever challenges it.
 //
-// Run: node bond.mjs demo    (live on Rootstock testnet)
+// Run: node bond.mjs demo                     (live on Rootstock testnet)
+//      node bond.mjs reclaim <requestHash>    (after the dispute window)
 
 import crypto from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
-import { Contract, keccak256, toUtf8Bytes, parseEther, formatEther } from "ethers";
-import { env, makeProvider, makeSigner, withRetry, txLink, addressLink, EXPLORER } from "./lib/rsk.mjs";
+import { Contract, Wallet, keccak256, toUtf8Bytes, parseEther, formatEther } from "ethers";
+import { env, makeProvider, makeSigner, withRetry, txLink, addressLink } from "./lib/rsk.mjs";
 
 const DEPLOYMENT = new URL("./deploy/PredgeValidatorBond.json", import.meta.url).pathname;
 if (!existsSync(DEPLOYMENT)) {
@@ -27,26 +28,32 @@ if (!existsSync(DEPLOYMENT)) {
 const dep = JSON.parse(readFileSync(DEPLOYMENT, "utf8"));
 
 const BOND_ABI = [
-  "function stakeAndCommit(bytes32 requestHash, bytes32 expected) external payable",
+  "function stakeAndCommit(bytes32 requestHash, bytes32 expected, uint256 jobId) external payable",
+  "function job() view returns (address)",
   "function recordScore(bytes32 requestHash, uint8 score) external",
-  "function challenge(bytes32 requestHash, bytes deliverable) external",
+  "function challenge(bytes32 requestHash) external",
   "function reclaim(bytes32 requestHash) external",
-  "function wouldSlash(bytes32 requestHash, bytes deliverable) view returns (bool)",
+  "function wouldSlash(bytes32 requestHash) view returns (bool)",
   "function slashCount() view returns (uint64)",
   "function totalBonded() view returns (uint96)",
   "function disputeWindow() view returns (uint64)",
   "event Slashed(bytes32 indexed requestHash, address indexed challenger, uint96 bond, uint8 recordedScore, bytes32 deliveredHash)",
   "error NotValidator()","error ZeroHash()","error ZeroBond()","error AlreadyCommitted()","error NotCommitted()",
   "error AlreadyScored()","error NotScored()","error Closed()","error BadScore()","error VerdictHonest()","error WindowOpen()","error TransferFailed()",
+  "error JobNotBound()","error NotSubmitted()","error ProviderIsValidator()","error JobNotOpen()","error BondTooLarge()",
+];
+const JOB_ABI = [
+  "function createJob(address provider, address evaluator, bytes32 specHash) external payable returns (uint256)",
+  "function submit(uint256 jobId, bytes32 deliverable, bytes data) external",
+  "event JobCreated(uint256 indexed jobId, address indexed client, address indexed evaluator, address provider, uint96 escrow, bytes32 specHash)",
 ];
 
 const sha256hex = (b) => "0x" + crypto.createHash("sha256").update(b).digest("hex");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function revertName(e) {
   if (e?.revert?.name) return e.revert.name;
   const s = (e?.shortMessage || e?.message || "") + " " + (e?.info?.error?.message || "");
-  const m = /(VerdictHonest|NotScored|NotCommitted|AlreadyScored|Closed|WindowOpen|BadScore|ZeroBond)/.exec(s);
+  const m = /(VerdictHonest|NotSubmitted|JobNotOpen|NotScored|NotCommitted|AlreadyScored|Closed|WindowOpen|BadScore|ZeroBond)/.exec(s);
   return m ? m[1] : (e?.shortMessage || "reverted");
 }
 
@@ -55,73 +62,86 @@ const provider = makeProvider(e.ROOTSTOCK_RPC);
 const wallet = await makeSigner(e.PRIVATE_KEY, provider);
 const contract = new Contract(dep.address, BOND_ABI, wallet);
 
+const send = async (label, fn) => {
+  const tx = await withRetry(label, fn);
+  const rc = await withRetry("wait", () => tx.wait());
+  return { tx, rc };
+};
+
 async function cmdDemo() {
   const window = await withRetry("disputeWindow", () => contract.disputeWindow());
-  const bond = parseEther("0.0001"); // 0.0001 tRBTC — Bitcoin at risk, not stablecoin at risk
+  const jobAddr = await withRetry("job", () => contract.job());
+  const job = new Contract(jobAddr, JOB_ABI, wallet);
+  const bond = parseEther("0.00001");
+  const escrow = parseEther("0.000001");
   const stamp = Date.now();
-  console.log(`Predge on Rootstock testnet — capital behind a verdict, denominated in BITCOIN (rBTC)`);
+  // The provider must not be the validator, so the demo makes a throwaway provider key.
+  const worker = await makeSigner(Wallet.createRandom().privateKey, provider);
+  await send("fund provider", () => wallet.sendTransaction({ to: worker.address, value: parseEther("0.00005") }));
+
+  console.log("Predge on Rootstock testnet: capital behind a verdict, in rBTC");
   console.log(`  PredgeValidatorBond   ${addressLink(dep.address)}`);
-  console.log(`  disputeWindow ${window}s · bond ${formatEther(bond)} tRBTC per verdict\n`);
+  console.log(`  AgentJob              ${addressLink(jobAddr)}`);
+  console.log(`  dispute window ${window}s, bond ${formatEther(bond)} tRBTC per verdict\n`);
 
-  // ── Job A — honest verdict, unslashable ──────────────────────────────────
-  const reqA = keccak256(toUtf8Bytes(`bond-A-${stamp}`));
-  const wantA = Buffer.from("extract-large-trades -> 4213 rows");
-  const expA = sha256hex(wantA);
-  console.log("[1/5] validator STAKES BITCOIN (rBTC) and commits the deterministic test (Job A, honest)");
-  let tx = await withRetry("stakeAndCommit", () => contract.stakeAndCommit(reqA, expA, { value: bond }));
-  await withRetry("wait", () => tx.wait());
-  console.log(`      staked ${formatEther(bond)} tRBTC + committed expected  ${txLink(tx.hash)}`);
-  tx = await withRetry("recordScore", () => contract.recordScore(reqA, 100));
-  await withRetry("wait", () => tx.wait());
-  console.log("      recorded verdict DELIVERED (score 100) — the claim the bond backs\n");
-
-  console.log("[2/5] the verdict is HONEST (bytes really match) → a challenge cannot take the bond");
-  console.log("      wouldSlash(correct bytes):", await withRetry("wouldSlash", () => contract.wouldSlash(reqA, wantA)));
-  try {
-    await contract.challenge.staticCall(reqA, wantA);
-    console.log("      UNEXPECTED: challenge did not revert");
-  } catch (err) {
-    console.log("      challenge reverts:", revertName(err), "— you cannot grief an honest validator\n");
+  // Opens a job, bonds the acceptance test, lets the provider submit, records the verdict.
+  async function run(name, wanted, delivered, score) {
+    const req = keccak256(toUtf8Bytes(`bond-${name}-${stamp}`));
+    const { rc } = await send("createJob", () => job.createJob(worker.address, wallet.address, req, { value: escrow }));
+    const jobId = rc.logs.map((l) => { try { return job.interface.parseLog(l); } catch { return null; } }).find((l) => l?.name === "JobCreated").args.jobId;
+    const stake = await send("stakeAndCommit", () => contract.stakeAndCommit(req, sha256hex(wanted), jobId, { value: bond }));
+    let early = "no revert";
+    try { await contract.recordScore.staticCall(req, score); } catch (err) { early = revertName(err); }
+    const sub = await send("submit", () => job.connect(worker).submit(jobId, sha256hex(delivered), "0x"));
+    const sc = await send("recordScore", () => contract.recordScore(req, score));
+    console.log(`      job ${jobId}: bond and test committed  ${txLink(stake.tx.hash)}`);
+    console.log(`      scoring before the work is submitted: ${early}`);
+    console.log(`      provider submitted   ${txLink(sub.tx.hash)}`);
+    console.log(`      verdict ${score} recorded  ${txLink(sc.tx.hash)}`);
+    return req;
   }
 
-  console.log("[3/5] after the dispute window with no successful challenge, the validator reclaims");
-  await sleep(Number(window) * 1000 + 1500);
-  tx = await withRetry("reclaim", () => contract.reclaim(reqA));
-  await withRetry("wait", () => tx.wait());
-  console.log(`      reclaimed ${formatEther(bond)} tRBTC  ${txLink(tx.hash)}\n`);
+  console.log("[1/4] job A: good work, honest verdict 100");
+  const rows = Buffer.from("extract-large-trades -> 4213 rows");
+  const reqA = await run("A", rows, rows, 100);
 
-  // ── Job B — a lie, slashed on-chain ──────────────────────────────────────
-  const reqB = keccak256(toUtf8Bytes(`bond-B-${stamp}`));
-  const wantB = Buffer.from("audited Q2 revenue: 1,284,300 USDC");
-  const expB = sha256hex(wantB);
-  const garbage = Buffer.from("lol here is a random number 42");
-  console.log("[4/5] validator stakes BITCOIN, but LIES: claims DELIVERED while real bytes are garbage");
-  tx = await withRetry("stakeAndCommit", () => contract.stakeAndCommit(reqB, expB, { value: bond }));
-  await withRetry("wait", () => tx.wait());
-  tx = await withRetry("recordScore", () => contract.recordScore(reqB, 100));
-  await withRetry("wait", () => tx.wait());
-  console.log(`      staked ${formatEther(bond)} tRBTC, recorded DELIVERED (the lie)  ${txLink(tx.hash)}`);
-  console.log("      wouldSlash(the garbage actually delivered):", await withRetry("wouldSlash", () => contract.wouldSlash(reqB, garbage)));
+  console.log("\n[2/4] a challenge against the honest verdict");
+  try {
+    await contract.challenge.staticCall(reqA);
+    throw new Error("UNEXPECTED: the honest verdict could be slashed");
+  } catch (err) {
+    if (/UNEXPECTED/.test(err.message)) throw err;
+    console.log("      reverts:", revertName(err));
+  }
+  try {
+    await contract.reclaim.staticCall(reqA);
+    throw new Error("UNEXPECTED: the bond came back inside the dispute window");
+  } catch (err) {
+    if (/UNEXPECTED/.test(err.message)) throw err;
+    console.log("      reclaim inside the dispute window reverts:", revertName(err));
+  }
 
-  console.log("\n[5/5] anyone submits the garbage → contract recomputes sha256 → BITCOIN BOND SLASHED to challenger");
-  const totalBefore = await withRetry("totalBonded", () => contract.totalBonded());
-  tx = await withRetry("challenge", () => contract.challenge(reqB, garbage));
-  await withRetry("wait", () => tx.wait());
-  const totalAfter = await withRetry("totalBonded", () => contract.totalBonded());
-  console.log(`      slash tx     ${txLink(tx.hash)}`);
-  console.log(`      Bitcoin at risk ${formatEther(totalBefore)} → ${formatEther(totalAfter)} tRBTC (the lie cost the validator its BTC stake)`);
-  const slashes = await withRetry("slashCount", () => contract.slashCount());
-  console.log(`      total slashes on this contract: ${slashes}`);
-  console.log("      (demo: one operator plays validator+challenger; in production the challenger is anyone)\n");
+  console.log("\n[3/4] job B: garbage delivered, false verdict 100");
+  const reqB = await run("B", Buffer.from("audited Q2 revenue: 1,284,300 USDC"), Buffer.from("lol here is a random number 42"), 100);
+  console.log("      wouldSlash:", await withRetry("wouldSlash", () => contract.wouldSlash(reqB)));
 
-  console.log("this is what nobody else in the x402/ERC-8004 space ships on a Bitcoin sidechain:");
-  console.log("Bitcoin-collateralized, trustlessly-slashable, commit-before-outcome verdict.");
-  console.log(EXPLORER + "/address/" + dep.address);
+  console.log("\n[4/4] a challenge against the false verdict takes the bond");
+  const { tx } = await send("challenge", () => contract.challenge(reqB));
+  console.log(`      slashed  ${txLink(tx.hash)}`);
+  console.log(`      total slashes on this contract: ${await withRetry("slashCount", () => contract.slashCount())}`);
+  console.log("      (one operator plays client, validator and challenger here; anyone can challenge)\n");
+  console.log(`After the window, take bond A back:  node bond.mjs reclaim ${reqA}`);
+}
+
+async function cmdReclaim(req) {
+  const { tx } = await send("reclaim", () => contract.reclaim(req));
+  console.log("reclaimed", txLink(tx.hash));
 }
 
 const isEntry = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
 if (isEntry) {
-  const [cmd] = process.argv.slice(2);
+  const [cmd, arg] = process.argv.slice(2);
   if (cmd === "demo") await cmdDemo();
-  else console.log("Predge on Rootstock — Bitcoin-collateralized verdict bond\n\n  node bond.mjs demo    stake rBTC → honest survives → lie slashed, live on Rootstock testnet");
+  else if (cmd === "reclaim" && arg) await cmdReclaim(arg);
+  else console.log("Predge on Rootstock — Bitcoin-collateralized verdict bond\n\n  node bond.mjs demo                     honest verdict survives, false one is slashed, on Rootstock testnet\n  node bond.mjs reclaim <requestHash>    take a bond back after the dispute window");
 }

@@ -11,7 +11,7 @@ Every "deploy to Rootstock" tutorial today starts from an empty Hardhat project.
 the question most teams actually arrive with. If you already have a running EVM stack, the
 real question is: **what changes when I deploy it to Rootstock, and what stays the same?**
 This tutorial answers that end-to-end for a non-trivial codebase — a native ERC-8004
-Validation Registry with a slashable bond that uses the `sha256` precompile for on-chain
+Validation Registry with a slashable bond that, at the time, used the `sha256` precompile for on-chain
 verification. Nothing in the Solidity had to change. One thing in the deployment tooling
 did.
 
@@ -63,28 +63,17 @@ this doesn't affect you.
 
 So the four contracts in our stack — `PredgeAgentValidator`, `PredgeValidatorBond`,
 `AgentJob`, `MockUSDC` — compile once with `evmVersion: "cancun"` and produce the same
-bytecode we deploy to Circle Arc. Same bytes, both chains.
+bytecode we deployed to Circle Arc in August 2026. Same bytes, both chains.
 
 ## 3. Precompiles — does `sha256` behave the same?
 
-This is the load-bearing question for our stack. `PredgeValidatorBond` allows *anyone* to
-slash a dishonest verdict on-chain by proving that the delivered bytes don't match the
-committed `expected` hash:
+> **Updated 22 December 2026.** The first version of our bond hashed bytes supplied by the
+> challenger. That was a bug: anyone could submit garbage and slash an honest verdict. The
+> bond now compares two hashes already on chain, one from the validator and one from the
+> provider, and does not call `sha256` itself. The precompile notes below still hold.
 
-```solidity
-function challenge(bytes32 requestHash, bytes calldata deliverable) external {
-    // ...
-    bytes32 got = sha256(deliverable);        // ← precompile 0x02
-    bool matches = got == s.expected;
-    bool lied = (s.score == 100 && !matches) || (s.score == 0 && matches);
-    if (!lied) revert VerdictHonest();
-    // slash + transfer bond to msg.sender
-}
-```
-
-If the `sha256` precompile on Rootstock returned even one differing byte from Ethereum's
-implementation, honest verdicts would be slashable and dishonest ones wouldn't — the whole
-mechanism breaks silently.
+Many contracts check delivered data with `sha256`. If the precompile on Rootstock returned
+even one differing byte from Ethereum's implementation, they would break silently.
 
 We ran the port and confirmed: **Rootstock's precompiles `0x01` (ecrecover), `0x02`
 (SHA-256), `0x03` (RIPEMD-160), `0x04` (IDENTITY), `0x05` (MODEXP), `0x06`–`0x08` (BN
@@ -263,16 +252,15 @@ npm run bond:demo
 ```
 
 which produces a real slash on-chain — the validator stakes tRBTC (= Bitcoin) behind a
-verdict, tells a lie, and the contract slashes the bond to the challenger via the sha256
-precompile. If precompiles behaved differently from Ethereum's, this demo would fail
-silently.
+verdict, tells a lie, and the contract slashes the bond to the challenger, because the
+verdict contradicts the hash the provider submitted to the job.
 
 ## 9. What we did NOT have to change
 
 For completeness — the things that stayed exactly the same:
 
-- **Every line of Solidity.** All four `.sol` files (~500 LOC) are byte-identical to
-  what runs on Circle Arc.
+- **Every line of Solidity** at the time of the port (August 2026). The bond contract has
+  since been fixed and is no longer identical to the August version.
 - **The ed25519 signing layer** on the off-chain side.
 - **The ABI** — the same ethers `Contract` bindings work.
 - **Test suite** — `node --test` runs unchanged.
