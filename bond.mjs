@@ -100,7 +100,7 @@ async function cmdDemo() {
     const sub = await send("submit", () => job.connect(worker).submit(jobId, sha256hex(delivered), "0x"));
     const sc = await send("recordScore", () => contract.recordScore(req, score));
     console.log(`      job ${jobId}: bond and test committed  ${txLink(stake.tx.hash)}`);
-    console.log(`      scoring before the work is submitted: ${early}`);
+    console.log(`      scoring right after the stake, before any work is submitted: ${early}`);
     console.log(`      provider submitted   ${txLink(sub.tx.hash)}`);
     console.log(`      verdict ${score} recorded  ${txLink(sc.tx.hash)}`);
     return req;

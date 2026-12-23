@@ -103,7 +103,7 @@ const expA = sha256hex(wantA);
 console.log("[3/5] validationRequest — signed acceptance test committed BEFORE work (Job A)");
 const specA = ed25519({ kind: "job-precommit", jobId: jobA, task: "extract-large-trades", expected_sha256: expA, committed_at: new Date().toISOString() });
 tx = await withRetry("validationRequest", () => validator.validationRequest(me, 1n, `https://predge.io/job/${jobA}`, specA.hash));
-await withRetry("wait", () => tx.wait());
+await withRetry("wait", () => tx.wait(2)); // one block more: the registry refuses a verdict in the block of its request
 console.log(`      requestHash  ${specA.hash}`);
 console.log(`      signature ok ${specA.valid}   ${txLink(tx.hash)}`);
 // worker delivers, validator re-runs the committed test
@@ -135,7 +135,7 @@ const garbage = Buffer.from("lol here is a random number 42");
 console.log("[4/5] validationRequest for Job B — worker will deliver garbage");
 const specB = ed25519({ kind: "job-precommit", jobId: jobB, task: "audited-q2-revenue", expected_sha256: expB, committed_at: new Date().toISOString() });
 tx = await withRetry("validationRequest", () => validator.validationRequest(me, 1n, `https://predge.io/job/${jobB}`, specB.hash));
-await withRetry("wait", () => tx.wait());
+await withRetry("wait", () => tx.wait(2)); // one block more: the registry refuses a verdict in the block of its request
 console.log(`      requestHash  ${specB.hash}   ${txLink(tx.hash)}`);
 const gotB = sha256hex(garbage);
 const passedB = gotB === expB;
