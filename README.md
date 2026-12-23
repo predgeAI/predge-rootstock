@@ -60,8 +60,8 @@ and the bond/escrow layer uses native rBTC — the paid-token layer is separate 
 | VerdictAnchor, old | [`0xDCf119ACd13d89F2926fF792070c6dA4d4134356`](https://explorer.testnet.rootstock.io/address/0xDCf119ACd13d89F2926fF792070c6dA4d4134356) |
 | MockUSDC (demo)      | [`0x34f4B3Eac9c24448e2BB7623016CDA85487474AB`](https://explorer.testnet.rootstock.io/address/0x34f4B3Eac9c24448e2BB7623016CDA85487474AB) |
 | AgentJobERC20 (USDRIF escrow) | [`0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0`](https://rootstock-testnet.blockscout.com/address/0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0) |
-| PredgeNoObjectionEvaluator v3 (for the USDRIF escrow, with the Delynith Security fixes, from 23 Dec 2026) | [`0x2731208Cccd0960C3633dDCC3beeD056b46067cF`](https://rootstock-testnet.blockscout.com/address/0x2731208Cccd0960C3633dDCC3beeD056b46067cF) |
-| PredgeNoObjectionEvaluator v2 (Savant fixes, jobs created from 30 Nov 2026, and the pilot pages) | [`0x0348d816f1F131AcCE179b113c9b75A552483a25`](https://rootstock-testnet.blockscout.com/address/0x0348d816f1F131AcCE179b113c9b75A552483a25) |
+| PredgeNoObjectionEvaluator v3 (for the USDRIF escrow, with the Delynith Security fixes; new jobs and new pilot cases from 23 Dec 2026) | [`0x2731208Cccd0960C3633dDCC3beeD056b46067cF`](https://rootstock-testnet.blockscout.com/address/0x2731208Cccd0960C3633dDCC3beeD056b46067cF) |
+| PredgeNoObjectionEvaluator v2 (Savant fixes, jobs and pilot cases created from 30 Nov to 23 Dec 2026) | [`0x0348d816f1F131AcCE179b113c9b75A552483a25`](https://rootstock-testnet.blockscout.com/address/0x0348d816f1F131AcCE179b113c9b75A552483a25) |
 | PredgeNoObjectionEvaluator v1 (jobs created before 30 Nov 2026) | [`0xca4E20f5903f795374B96331011Aaa24C45f6316`](https://rootstock-testnet.blockscout.com/address/0xca4E20f5903f795374B96331011Aaa24C45f6316) |
 
 ## USDRIF escrow (ERC-20 path)
@@ -73,8 +73,8 @@ used for IBUKI job #1, but the escrow is one ERC-20 fixed at deploy time: testne
 pulls exactly `amount` with `transferFrom`. Every payout is a pull credit withdrawn in USDRIF.
 
 - Evaluator v3 (23 Dec 2026): each package is bound to its job, all files in it must differ, and the objection
-  period must end at least a day before the evaluation window. The CLI creates new jobs with v3. The pilot pages
-  still use v2, so those limits are not enforced there yet.
+  period must end at least a day before the evaluation window. The CLI and the pilot pages create new jobs
+  with v3. Cases opened before that keep v2, because a job keeps the evaluator it was created with.
 - Evaluator v2 (30 Nov 2026): the two Savant audit findings are fixed (checklist capped at 256 items; the reviewer
   cannot be a party to a job they decide). A job keeps the evaluator it was created with. Smoke run on v2, job 2 on the USDRIF escrow: create, submit,
   object, reviewer pays, contractor withdraws. Deploy: `node script/usdrif-job.mjs deploy-evaluator`.
