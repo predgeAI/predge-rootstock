@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.26;
+
+import {IAgentJobV2} from "./v2/interfaces/IAgentJobV2.sol";
 
 /// @title  PredgeValidatorBond
 /// @notice Capital behind a verdict. The validation agent's blunt conclusion was that a
@@ -24,7 +26,8 @@ pragma solidity ^0.8.24;
 ///              only ever be attached to a job this validator actually judges.
 ///           2. `recordScore(requestHash, score)` — the validator records its verdict
 ///              (100 = delivered / 0 = failed), once the provider has submitted. This is the
-///              claim its bond backs. If nothing is ever submitted, `release` returns the bond.
+///              claim its bond backs. If nothing was submitted by the job's expiry, `release`
+///              returns the bond.
 ///           3. `challenge(requestHash)` — ANYONE can call, with no arguments to forge. The
 ///              contract reads the deliverable the provider submitted to the job and slashes
 ///              the bond to the challenger iff the recorded verdict contradicts it:
@@ -48,24 +51,6 @@ pragma solidity ^0.8.24;
 ///         acceptance tests only: `void`/subjective scores are recorded in the ERC-8004
 ///         registry but are out of scope here, because only a deterministic test can be
 ///         re-run trustlessly on-chain. Tiny, non-upgradeable, checks-effects-interactions.
-/// @notice The slice of the ERC-8183 job contract this bond reads: what the provider
-///         actually submitted, and who the job belongs to.
-interface IAgentJob {
-    function jobs(uint256 jobId)
-        external
-        view
-        returns (
-            address client,
-            address provider,
-            address evaluator,
-            uint96 escrow,
-            bytes32 specHash,
-            bytes32 deliverable,
-            bytes32 reason,
-            uint8 state
-        );
-}
-
 contract PredgeValidatorBond {
     struct Stake {
         bytes32 expected; // sha256 the deliverable must match (committed before work)
@@ -81,7 +66,7 @@ contract PredgeValidatorBond {
 
     address public owner;
     address public validator;
-    IAgentJob public immutable job; // the counterparty contract a challenge reads the deliverable from
+    IAgentJobV2 public immutable job; // the counterparty contract a challenge reads the deliverable from
     uint64 public disputeWindow; // seconds a verdict stays challengeable after scoring
     uint96 public totalBonded;
     uint64 public slashCount;
@@ -114,6 +99,8 @@ contract PredgeValidatorBond {
     error ProviderIsValidator();
     error JobNotOpen();
     error BondTooLarge();
+    error SameBlock();
+    error JobNotExpired();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -128,7 +115,7 @@ contract PredgeValidatorBond {
         if (validator_ == address(0) || job_ == address(0)) revert ZeroAddress();
         owner = msg.sender;
         validator = validator_;
-        job = IAgentJob(job_);
+        job = IAgentJobV2(job_);
         disputeWindow = disputeWindow_;
     }
 
@@ -148,17 +135,17 @@ contract PredgeValidatorBond {
         Stake storage s = stakes[requestHash];
         if (s.stakedAt != 0) revert AlreadyCommitted();
 
-        (, address provider, address evaluator, , bytes32 specHash, , , uint8 state) = job.jobs(jobId);
+        IAgentJobV2.Job memory j = job.getJob(jobId);
         // The job must be the one this verdict is about, and this validator must hold its
         // evaluator seat — otherwise the bond backs a claim about someone else's work.
-        if (specHash != requestHash || evaluator != validator) revert JobNotBound();
+        if (j.specHash != requestHash || j.evaluator != validator) revert JobNotBound();
         // A validator that is also the provider writes both sides of the comparison and can
         // never be caught, which would make the bond theatre.
-        if (provider == validator) revert ProviderIsValidator();
+        if (j.provider == validator) revert ProviderIsValidator();
 
-        // State 1 is Open. Once the provider has submitted, a validator could copy the deliverable
+        // Once the provider has submitted, a validator could copy the deliverable
         // into `expected` and make any verdict look honest, so the test must be committed first.
-        if (state != 1) revert JobNotOpen();
+        if (j.state != IAgentJobV2.State.Open) revert JobNotOpen();
 
         s.expected = expected;
         s.bond = uint96(msg.value);
@@ -179,6 +166,7 @@ contract PredgeValidatorBond {
         if (s.stakedAt == 0) revert NotCommitted();
         if (msg.sender != s.staker) revert NotValidator();
         if (s.scored) revert AlreadyScored();
+        if (block.timestamp <= s.stakedAt) revert SameBlock();
         _delivered(s.jobId); // reverts NotSubmitted while there is nothing to judge
         s.score = score;
         s.scored = true;
@@ -216,12 +204,13 @@ contract PredgeValidatorBond {
     }
 
     /// @dev The provider's committed deliverable, or a revert while there is still nothing to
-    ///      compare against. State 2 is Submitted, 3 Completed, 4 Rejected — from Submitted on,
-    ///      `deliverable` is final, so a verdict can be judged against it.
+    ///      compare against. `submittedAt` is the test, not the state: a job that expired without
+    ///      a submission has nothing to judge, and one that expired after a submission still does.
+    ///      Once submitted, `deliverable` is final.
     function _delivered(uint256 jobId) internal view returns (bytes32) {
-        (, , , , , bytes32 deliverable, , uint8 state) = job.jobs(jobId);
-        if (state < 2) revert NotSubmitted();
-        return deliverable;
+        IAgentJobV2.Job memory j = job.getJob(jobId);
+        if (j.submittedAt == 0) revert NotSubmitted();
+        return j.deliverable;
     }
 
     /// @notice After the dispute window with no successful challenge, the validator
@@ -250,7 +239,8 @@ contract PredgeValidatorBond {
     }
 
     /// @notice Take the bond back when no work was submitted and no verdict was given.
-    /// @dev Without this a provider that never submits would lock the bond forever, since
+    /// @dev Only once the job has expired. Until then the provider can still submit, and is working
+    ///      on the understanding that the bond is there. Without this a provider that never submits would lock the bond forever, since
     ///      `recordScore` needs a submission. No verdict exists here, so nothing goes unbacked.
     ///      The request stays closed: it cannot be staked again.
     function release(bytes32 requestHash) external {
@@ -259,8 +249,9 @@ contract PredgeValidatorBond {
         if (msg.sender != s.staker) revert NotValidator();
         if (s.closed) revert Closed();
         if (s.scored) revert AlreadyScored();
-        (, , , , , , , uint8 state) = job.jobs(s.jobId);
-        if (state != 1) revert JobNotOpen();
+        IAgentJobV2.Job memory j = job.getJob(s.jobId);
+        if (j.submittedAt != 0) revert JobNotOpen();
+        if (block.timestamp < j.expiredAt) revert JobNotExpired();
 
         uint96 bond = s.bond;
         s.closed = true;
@@ -276,9 +267,7 @@ contract PredgeValidatorBond {
     function wouldSlash(bytes32 requestHash) external view returns (bool) {
         Stake storage s = stakes[requestHash];
         if (!s.scored || s.closed) return false;
-        (, , , , , bytes32 delivered, , uint8 state) = job.jobs(s.jobId);
-        if (state < 2) return false;
-        bool matches = delivered == s.expected;
+        bool matches = _delivered(s.jobId) == s.expected; // scored, so there is a submission
         return (s.score == 100 && !matches) || (s.score == 0 && matches);
     }
 

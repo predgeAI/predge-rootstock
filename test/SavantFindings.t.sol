@@ -42,7 +42,7 @@ contract SavantFindingsTest is Test {
     }
 
     function _submit(uint256 id, address p, bytes32[] memory f) internal {
-        bytes memory m = abi.encode(checklist, f);
+        bytes memory m = ev.manifestFor(id, checklist, f);
         bytes32 d = sha256(m);
         vm.prank(p);
         job.submit(id, d, m);

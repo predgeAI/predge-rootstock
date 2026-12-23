@@ -39,13 +39,13 @@ abstract contract Base is Test {
         spec = ev.specHashFor(checklist, files.length);
     }
 
-    function _manifest() internal view returns (bytes memory m, bytes32 d) {
-        m = abi.encode(checklist, files);
+    function _manifest(uint256 id) internal view returns (bytes memory m, bytes32 d) {
+        m = ev.manifestFor(id, checklist, files);
         d = sha256(m);
     }
 
     function _submit(uint256 id) internal {
-        (bytes memory m, bytes32 d) = _manifest();
+        (bytes memory m, bytes32 d) = _manifest(id);
         vm.prank(provider);
         job.submit(id, d, m);
     }
@@ -160,7 +160,7 @@ contract AgentJobERC20Test is Base {
 
     function test_wrongCallers() public {
         uint256 id = _open();
-        (bytes memory m, bytes32 d) = _manifest();
+        (bytes memory m, bytes32 d) = _manifest(id);
         vm.prank(stranger);
         vm.expectRevert(AgentJobERC20.NotProvider.selector);
         job.submit(id, d, m);
@@ -181,7 +181,7 @@ contract AgentJobERC20Test is Base {
 
     function test_submitChecks() public {
         uint256 id = _open();
-        (bytes memory m, bytes32 d) = _manifest();
+        (bytes memory m, bytes32 d) = _manifest(id);
         vm.startPrank(provider);
         vm.expectRevert(AgentJobERC20.ZeroDeliverable.selector);
         job.submit(id, bytes32(0), "");

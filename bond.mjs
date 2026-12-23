@@ -40,12 +40,12 @@ const BOND_ABI = [
   "event Slashed(bytes32 indexed requestHash, address indexed challenger, uint96 bond, uint8 recordedScore, bytes32 deliveredHash)",
   "error NotValidator()","error ZeroHash()","error ZeroBond()","error AlreadyCommitted()","error NotCommitted()",
   "error AlreadyScored()","error NotScored()","error Closed()","error BadScore()","error VerdictHonest()","error WindowOpen()","error TransferFailed()",
-  "error JobNotBound()","error NotSubmitted()","error ProviderIsValidator()","error JobNotOpen()","error BondTooLarge()",
+  "error JobNotBound()","error NotSubmitted()","error ProviderIsValidator()","error JobNotOpen()","error BondTooLarge()","error SameBlock()","error JobNotExpired()",
 ];
 const JOB_ABI = [
-  "function createJob(address provider, address evaluator, bytes32 specHash) external payable returns (uint256)",
+  "function createJob(address provider, address evaluator, bytes32 specHash, uint64 expiredAt) external payable returns (uint256)",
   "function submit(uint256 jobId, bytes32 deliverable, bytes data) external",
-  "event JobCreated(uint256 indexed jobId, address indexed client, address indexed evaluator, address provider, uint96 escrow, bytes32 specHash)",
+  "event JobCreated(uint256 indexed jobId, address indexed client, address indexed evaluator, address provider, uint256 escrow, uint64 expiredAt, bytes32 specHash)",
 ];
 
 const sha256hex = (b) => "0x" + crypto.createHash("sha256").update(b).digest("hex");
@@ -53,7 +53,7 @@ const sha256hex = (b) => "0x" + crypto.createHash("sha256").update(b).digest("he
 function revertName(e) {
   if (e?.revert?.name) return e.revert.name;
   const s = (e?.shortMessage || e?.message || "") + " " + (e?.info?.error?.message || "");
-  const m = /(VerdictHonest|NotSubmitted|JobNotOpen|NotScored|NotCommitted|AlreadyScored|Closed|WindowOpen|BadScore|ZeroBond)/.exec(s);
+  const m = /(VerdictHonest|NotSubmitted|SameBlock|JobNotExpired|JobNotOpen|EvaluatorNotIndependent|NotScored|NotCommitted|AlreadyScored|Closed|WindowOpen|BadScore|ZeroBond)/.exec(s);
   return m ? m[1] : (e?.shortMessage || "reverted");
 }
 
@@ -81,13 +81,18 @@ async function cmdDemo() {
 
   console.log("Predge on Rootstock testnet: capital behind a verdict, in rBTC");
   console.log(`  PredgeValidatorBond   ${addressLink(dep.address)}`);
-  console.log(`  AgentJob              ${addressLink(jobAddr)}`);
+  console.log(`  AgentJobV2            ${addressLink(jobAddr)}`);
   console.log(`  dispute window ${window}s, bond ${formatEther(bond)} tRBTC per verdict\n`);
+
+  // The evaluator cannot be the client, so the demo makes a throwaway client key too.
+  const client = await makeSigner(Wallet.createRandom().privateKey, provider);
+  await send("fund client", () => wallet.sendTransaction({ to: client.address, value: parseEther("0.00006") }));
+  const expiry = Math.floor(Date.now() / 1000) + 86400;
 
   // Opens a job, bonds the acceptance test, lets the provider submit, records the verdict.
   async function run(name, wanted, delivered, score) {
     const req = keccak256(toUtf8Bytes(`bond-${name}-${stamp}`));
-    const { rc } = await send("createJob", () => job.createJob(worker.address, wallet.address, req, { value: escrow }));
+    const { rc } = await send("createJob", () => job.connect(client).createJob(worker.address, wallet.address, req, expiry, { value: escrow }));
     const jobId = rc.logs.map((l) => { try { return job.interface.parseLog(l); } catch { return null; } }).find((l) => l?.name === "JobCreated").args.jobId;
     const stake = await send("stakeAndCommit", () => contract.stakeAndCommit(req, sha256hex(wanted), jobId, { value: bond }));
     let early = "no revert";
@@ -129,7 +134,7 @@ async function cmdDemo() {
   const { tx } = await send("challenge", () => contract.challenge(reqB));
   console.log(`      slashed  ${txLink(tx.hash)}`);
   console.log(`      total slashes on this contract: ${await withRetry("slashCount", () => contract.slashCount())}`);
-  console.log("      (one operator plays client, validator and challenger here; anyone can challenge)\n");
+  console.log("      (one operator holds every key here; anyone can challenge)\n");
   console.log(`After the window, take bond A back:  node bond.mjs reclaim ${reqA}`);
 }
 

@@ -1,7 +1,7 @@
 // Predge on Rootstock — the FIRST x402-shaped agent-settlement demo on RSK.
 //
 // The same commit-before-outcome stack we shipped on Arc (PredgeAgentValidator = ERC-8004,
-// PredgeValidatorBond = trustlessly slashable, AgentJob = ERC-8183 evaluator), unchanged,
+// PredgeValidatorBond = trustlessly slashable, AgentJobV2 = ERC-8183 evaluator), unchanged,
 // running on Rootstock testnet — a Bitcoin sidechain. The paid asset is a testnet MockUSDC
 // because Rootstock has no canonical USDC yet; the same wiring points at DoC/USDRIF/rUSDT
 // on mainnet by swapping the token address.
@@ -36,7 +36,7 @@ const VALIDATOR_ABI = [
   "function requestCount() view returns (uint64)",
   "function responseCount() view returns (uint64)",
   "function validator() view returns (address)",
-  "error NotValidator()","error NotRequested()","error AlreadyResponded()","error ZeroHash()","error AlreadyRequested()","error BadScore()",
+  "error NotValidator()","error NotRequested()","error AlreadyResponded()","error ZeroHash()","error AlreadyRequested()","error BadScore()","error SameBlock()",
 ];
 
 const sha256hex = (b) => "0x" + crypto.createHash("sha256").update(b).digest("hex");
@@ -54,11 +54,11 @@ function ed25519(payload) {
 function revertName(e) {
   if (e?.revert?.name) return e.revert.name;
   const s = (e?.shortMessage || e?.message || "") + " " + (e?.info?.error?.message || "");
-  const m = /(AlreadyResponded|NotRequested|AlreadyRequested|NotValidator|BadScore|ZeroHash)/.exec(s);
+  const m = /(AlreadyResponded|NotRequested|SameBlock|AlreadyRequested|NotValidator|BadScore|ZeroHash)/.exec(s);
   return m ? m[1] : (e?.shortMessage || "reverted");
 }
 
-const need = ["MockUSDC.json", "PredgeAgentValidator.json", "AgentJob.json"];
+const need = ["MockUSDC.json", "PredgeAgentValidator.json", "AgentJobV2.json"];
 for (const f of need) if (!existsSync(DEPLOY + f)) {
   console.error(`Missing deploy/${f}. Run \`npm run deploy-all\` first.`);
   process.exit(1);

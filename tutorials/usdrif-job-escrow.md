@@ -1,14 +1,15 @@
 # A job escrowed in USDRIF, with an objection window
 
 IBUKI job #1 runs on the native escrow (`AgentJobV2`, tRBTC). This walkthrough runs the same job flow in
-testnet USDRIF on `AgentJobERC20` with the same `PredgeNoObjectionEvaluator`: funding, objection, verdict
+testnet USDRIF on `AgentJobERC20` with `PredgeNoObjectionEvaluator`: funding, objection, verdict
 and payout, all in USDRIF. Everything here is Rootstock **testnet** (chainId 31).
 
 | | Address |
 |---|---|
 | USDRIF (RIF US Dollar, 18 decimals) | `0x8dbF326E12a9fF37ED6ddf75adA548c2640a6482` |
 | AgentJobERC20 | `0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0` |
-| PredgeNoObjectionEvaluator (v2, Savant fixes, from 30 Nov 2026) | `0x0348d816f1F131AcCE179b113c9b75A552483a25` |
+| PredgeNoObjectionEvaluator v3 (used by the CLI for new jobs, from 23 Dec 2026) | `0x2731208Cccd0960C3633dDCC3beeD056b46067cF` |
+| PredgeNoObjectionEvaluator v2 (from 30 Nov 2026, still used by the pilot pages) | `0x0348d816f1F131AcCE179b113c9b75A552483a25` |
 | PredgeNoObjectionEvaluator v1 (jobs created before 30 Nov 2026) | `0xca4E20f5903f795374B96331011Aaa24C45f6316` |
 | Reviewer (Predge test wallet) | `0x2a0cd8CF5d9370E9F994D9202d711502686fF6A9` |
 
@@ -29,6 +30,8 @@ npm install && forge build
 # 0. hash the evidence locally (one entry per checklist item; "a+b" = several files for one item)
 node script/usdrif-job.mjs evidence --checklist fixtures/rerise-b2b-checklist.v1.json \
   --files before.jpg,during1.jpg+during2.jpg,after.jpg,report.pdf,manifests.pdf,inspection.pdf --out ev.json
+
+# each item needs its own evidence: the evaluator refuses a package in which two items have the same hash
 
 # 1. funding (client): approve + createJob. Prints two unsigned txs if the client is not a key we hold.
 node script/usdrif-job.mjs create --client <CLIENT> --provider <PROVIDER> --amount 10 --evidence ev.json --expiry-days 7
@@ -92,7 +95,9 @@ How it maps to the unchanged contracts (no Solidity change):
 - milestone job k is created with `specHash = evaluator.specHashFor(checklistHash, number of items of milestone k)`;
 - every evidence upload and every item review is a record signed with EIP-712 (no gas) and stored off-chain;
   `itemHash = keccak256(canonical({caseId, itemId, records: [hashes of that item's evidence and review records]}))`;
-- the contractor submits `manifest = abi.encode(checklistHash, itemHashes)` with `deliverable = sha256(manifest)`,
+- the contractor submits `manifest = evaluator.manifestFor(jobId, checklistHash, itemHashes)` with
+  `deliverable = sha256(manifest)` (evaluators v1 and v2 use `abi.encode(checklistHash, itemHashes)`; `encodeManifest`
+  in `app/case-core.js` picks the format from the evaluator address),
   so `releaseOnSilence(jobId, checklistHash, itemHashes)` works as before;
 - item approvals move no money; money moves per milestone job only (B2C 30 / 20 / 50 = three jobs).
 

@@ -61,9 +61,10 @@ The only Cancun feature that is *not* live on Rootstock is **EIP-4844 blob trans
 Unless your contract literally reads `blobhash` or dispatches blob-carrying transactions,
 this doesn't affect you.
 
-So the four contracts in our stack — `PredgeAgentValidator`, `PredgeValidatorBond`,
-`AgentJob`, `MockUSDC` — compile once with `evmVersion: "cancun"` and produce the same
-bytecode we deployed to Circle Arc in August 2026. Same bytes, both chains.
+So the four contracts we ported in August 2026 — `PredgeAgentValidator`, `PredgeValidatorBond`,
+`AgentJob`, `MockUSDC` — compiled once with `evmVersion: "cancun"` and produced the same
+bytecode we had deployed to Circle Arc. Same bytes, both chains. (We have since fixed three of them
+here, and `AgentJobV2` replaced `AgentJob`, see the README.)
 
 ## 3. Precompiles — does `sha256` behave the same?
 
@@ -208,7 +209,7 @@ npm run genwallet
 # fund the DEPLOYER_ADDRESS at https://faucet.rootstock.io
 # 0.005 tRBTC is plenty; wait ~1 min for confirmation.
 
-# deploy the four contracts: MockUSDC, PredgeAgentValidator, PredgeValidatorBond, AgentJob
+# deploy the four contracts: MockUSDC, PredgeAgentValidator, PredgeValidatorBond, AgentJobV2
 npm run deploy-all
 
 # end-to-end: mint MockUSDC, commit a validation request, respond, escrow settles,
@@ -221,7 +222,7 @@ A trimmed sample run (14 Aug 2026):
 ```
 Predge on Rootstock testnet · chainId 31
   MockUSDC              https://explorer.testnet.rootstock.io/address/0x34f4B3Ea…7474AB
-  PredgeAgentValidator  https://explorer.testnet.rootstock.io/address/0x7041Ed7B…d67a85
+  PredgeAgentValidator  https://explorer.testnet.rootstock.io/address/0x7041Ed7B…d67a85  (replaced on 23 Dec 2026)
 
 [1/5] mint MockUSDC to the operator (funds escrow)
       minted; balance 0.5 USDC  tx 0x24d525d0…44cfd354
@@ -259,8 +260,8 @@ verdict contradicts the hash the provider submitted to the job.
 
 For completeness — the things that stayed exactly the same:
 
-- **Every line of Solidity** at the time of the port (August 2026). The bond contract has
-  since been fixed and is no longer identical to the August version.
+- **Every line of Solidity** at the time of the port (August 2026). The bond, the
+  registry and the job contract have since been fixed and are no longer identical to the August versions.
 - **The ed25519 signing layer** on the off-chain side.
 - **The ABI** — the same ethers `Contract` bindings work.
 - **Test suite** — `node --test` runs unchanged.

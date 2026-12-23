@@ -111,6 +111,7 @@ function commitRoot(bytes32 merkleRoot, uint32 count) external onlyAnchorer
 function recordBtcAnchor(uint64 batchId, bytes32 btcTxid, uint32 btcBlockHeight,
                         uint64 btcAnchoredAt) external onlyAnchorer
 {
+    if (btcTxid == bytes32(0) || btcBlockHeight == 0 || btcAnchoredAt == 0) revert EmptyBtcAnchor();
     Anchor storage a = batchOf[batchId];
     if (a.rskCommittedAt == 0) revert UnknownBatch();
     if (a.btcTxid != bytes32(0)) revert AlreadyAnchored();
@@ -129,7 +130,7 @@ first" as a provable property. Both events (`RootCommitted`, `BtcAnchored`) are 
 so a subgraph can join them by `batchId`.
 
 Deployed reference on Rootstock testnet:
-[`0xDCf119ACd13d89F2926fF792070c6dA4d4134356`](https://explorer.testnet.rootstock.io/address/0xDCf119ACd13d89F2926fF792070c6dA4d4134356).
+[`0x89E1552be01569515704C5ADbF320dAFB4863129`](https://rootstock-testnet.blockscout.com/address/0x89E1552be01569515704C5ADbF320dAFB4863129).
 
 ## 4. The daily batcher: from events to a merkle root
 

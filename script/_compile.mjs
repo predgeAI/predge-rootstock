@@ -6,23 +6,24 @@ import { ContractFactory } from "ethers";
 import { env, makeProvider, makeSigner, withRetry, addressLink, txLink } from "../lib/rsk.mjs";
 
 export async function compileAndDeploy({ sourcePath, contractName, args = [], outFile }) {
-  const source = readFileSync(sourcePath, "utf8");
+  const root = new URL("../", import.meta.url).pathname;
+  const unit = sourcePath.slice(root.length); // e.g. contracts/PredgeValidatorBond.sol, so relative imports resolve
   const input = {
     language: "Solidity",
-    sources: { [`${contractName}.sol`]: { content: source } },
+    sources: { [unit]: { content: readFileSync(sourcePath, "utf8") } },
     settings: {
       optimizer: { enabled: true, runs: 200 },
       evmVersion: "cancun", // Rootstock Lovell (Feb 2024) shipped PUSH0/MCOPY/TLOAD/TSTORE/BASEFEE
       outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
     },
   };
-  const out = JSON.parse(solc.compile(JSON.stringify(input)));
+  const out = JSON.parse(solc.compile(JSON.stringify(input), { import: (p) => ({ contents: readFileSync(root + p, "utf8") }) }));
   const fatal = (out.errors || []).filter((e) => e.severity === "error");
   if (fatal.length) {
     console.error("Solc errors:\n" + fatal.map((e) => e.formattedMessage).join("\n"));
     process.exit(1);
   }
-  const c = out.contracts[`${contractName}.sol`][contractName];
+  const c = out.contracts[unit][contractName];
   console.log(`Compiled ${contractName} (solc ${solc.version()}, evmVersion cancun).`);
 
   const e = env();

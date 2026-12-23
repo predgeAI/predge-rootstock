@@ -12,6 +12,7 @@ pragma solidity ^0.8.24;
 ///         carries `requestHash`, the keccak256 of the signed acceptance test — is recorded
 ///         and chain-timestamped BEFORE the worker delivers. The RESPONSE then:
 ///           • reverts unless that request exists (no verdict on un-requested work),
+///           • reverts in the block that recorded the request, so the lead time is never zero,
 ///           • is written exactly once and can never be rewritten (no flipping after the
 ///             money moves),
 ///           • carries `responseHash` = keccak256 of Predge's ed25519 attestation, which
@@ -82,6 +83,7 @@ contract PredgeAgentValidator {
     error NotRequested();
     error AlreadyResponded();
     error BadScore();
+    error SameBlock();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -100,6 +102,10 @@ contract PredgeAgentValidator {
     ///         the commit-before-outcome half: `requestHash` is the keccak256 of the signed
     ///         acceptance test, and the chain timestamps it so the later response provably
     ///         could not have been reverse-engineered from the delivered result.
+    /// @dev    Only the validator can call this. An open entry point would let anyone take a pending
+    ///         `requestHash` first with another `agentId`, and the later score, which is permanent,
+    ///         would count for that agent. A client that wants a verdict sends its request to the
+    ///         validator, and can read the recorded `agentId` and URI back before the work starts.
     /// @param validatorAddress the validator expected to answer (must equal this registry's
     ///        `validator`; the parameter is kept for ERC-8004 signature compatibility)
     /// @param agentId          the ERC-8004 agent id under validation (0 if unused)
@@ -111,8 +117,8 @@ contract PredgeAgentValidator {
         string calldata requestURI,
         bytes32 requestHash
     ) external {
+        if (msg.sender != validator || validatorAddress != validator) revert NotValidator();
         if (requestHash == bytes32(0)) revert ZeroHash();
-        if (validatorAddress != validator) revert NotValidator();
         Validation storage v = _v[requestHash];
         if (v.requestedAt != 0) revert AlreadyRequested();
 
@@ -148,6 +154,8 @@ contract PredgeAgentValidator {
         Validation storage v = _v[requestHash];
         if (v.requestedAt == 0) revert NotRequested();
         if (v.hasResponse) revert AlreadyResponded();
+        // The request must be older than the answer, or it proves nothing about the order.
+        if (block.timestamp <= v.requestedAt) revert SameBlock();
 
         v.response = response;
         v.responseHash = responseHash;
