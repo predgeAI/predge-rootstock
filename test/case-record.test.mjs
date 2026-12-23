@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ethers } from "ethers";
-import { makeCore, CASE_DOMAIN, RECORD_TYPES, SESSION_TYPES, SESSION_PURPOSE, TEMPLATES, canonical, btoaUtf8 } from "../app/case-core.js";
+import { makeCore, CASE_DOMAIN, RECORD_TYPES, SESSION_TYPES, SESSION_PURPOSE, TEMPLATES, canonical, btoaUtf8, encodeManifest, LEGACY_EVALUATORS } from "../app/case-core.js";
 import { createHandler } from "../app/api/_lib/handler.mjs";
 import { fsStore } from "../app/api/_lib/store.mjs";
 
@@ -52,6 +52,15 @@ const checklistHash = core.hashJson(checklist);
 test("canonical JSON is key-order independent", () => {
   assert.equal(canonical({ b: 1, a: [2, { d: 1, c: "x" }] }), canonical({ a: [2, { c: "x", d: 1 }], b: 1 }));
   assert.equal(core.hashJson({ b: 1, a: 2 }), core.hashJson({ a: 2, b: 1 }));
+});
+
+test("manifest: old evaluators keep the old bytes, new ones bind chain, evaluator and job", () => {
+  const p = { jobId: "8", checklistHash, itemHashes: [ethers.id("a"), ethers.id("b")] };
+  const old = ethers.AbiCoder.defaultAbiCoder().encode(["bytes32", "bytes32[]"], [p.checklistHash, p.itemHashes]);
+  for (const evaluator of [EVALUATOR, ...LEGACY_EVALUATORS]) assert.equal(encodeManifest(ethers, { ...p, evaluator }), old);
+  const evaluator = "0x1111111111111111111111111111111111111111", base = encodeManifest(ethers, { ...p, evaluator });
+  for (const change of [{ jobId: "9" }, { chainId: 30 }, { evaluator: "0x2222222222222222222222222222222222222222" }, { itemHashes: [...p.itemHashes].reverse() }])
+    assert.notEqual(encodeManifest(ethers, { ...p, evaluator, ...change }), base);
 });
 
 test("objection hash matches the on-chain convention (keccak256 of trimmed UTF-8 text)", () => {
@@ -141,7 +150,7 @@ test("case flow: create, sign, link 3 jobs, evidence, reviews, package, objectio
   pkg = core.packageFor(core.deriveCase(st.records), "M2");
   assert.equal(pkg.itemHashes.length, 2);
   assert.ok(pkg.itemHashes.every((h) => h !== ethers.ZeroHash));
-  assert.equal(pkg.manifestSha256, ethers.sha256(core.manifestOf(checklistHash, pkg.itemHashes)));
+  assert.equal(pkg.manifestSha256, ethers.sha256(core.manifestOf(st, "8", pkg.itemHashes)));
   const tampered = { ...pkg, itemHashes: [pkg.itemHashes[1], pkg.itemHashes[0]], jobId: "8" };
   assert.equal((await call("POST", { op: "record", id: caseId }, { body: await sign(contractor, caseId, "package", tampered) })).status, 400);
   assert.equal((await call("POST", { op: "record", id: caseId }, { body: await sign(contractor, caseId, "package", { ...pkg, jobId: "8" }) })).status, 201);

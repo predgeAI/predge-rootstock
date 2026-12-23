@@ -1,0 +1,10 @@
+{
+  "address": "0x46910A830e6E562ba0d0d270FfaeC8E4FEefdBE2",
+  "deployer": "0x657FC20C8ED9B0500D88df9378Dd1B0e3188d519",
+  "chainId": 31,
+  "deployTx": "0x0dcab45abbd2fcef02575e5b1486abfe994df2b00c27a65776704bd43e1d50bf",
+  "deployedAt": "2026-12-23T10:37:28.142Z",
+  "args": [
+    "604800"
+  ]
+}

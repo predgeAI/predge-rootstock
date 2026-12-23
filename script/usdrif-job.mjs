@@ -1,4 +1,4 @@
-// USDRIF job escrow on Rootstock testnet (chainId 31): AgentJobERC20 + the unchanged PredgeNoObjectionEvaluator.
+// USDRIF job escrow on Rootstock testnet (chainId 31): AgentJobERC20 + PredgeNoObjectionEvaluator.
 // One CLI for deploy and for every step of a job, so job 2 (objection branch) runs end to end in USDRIF:
 //   funding (approve + createJob), submission, objection, reviewer verdict, payout / refund, withdraw.
 //
@@ -20,11 +20,13 @@
 // $PREDGE_RSK_KEYS, default ~/.predge-rsk: testnet-deployer.json, testnet-roles.json; or PRIVATE_KEY in .env for
 // the deployer). Otherwise it prints the unsigned transaction(s) (to + data) for the party's own wallet, e.g. IBUKI's
 // MetaMask. Keys are never printed. Writes to the public testnet need CONFIRM_TESTNET=rootstock-testnet.
-import { JsonRpcProvider, Wallet, Contract, ContractFactory, AbiCoder, Interface, sha256, keccak256, toUtf8Bytes, getBytes, concat, getAddress, parseUnits, formatUnits } from "ethers";
+import * as ethers from "ethers";
+import { JsonRpcProvider, Wallet, Contract, ContractFactory, Interface, sha256, keccak256, toUtf8Bytes, getBytes, concat, getAddress, parseUnits, formatUnits } from "ethers";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { readJobDeadlines } from "../sdk/deadlines.mjs";
+import { encodeManifest } from "../app/case-core.js";
 
 // NETWORK=mainnet switches to Rootstock mainnet (chainId 30); default is testnet (chainId 31).
 // RIF US Dollar addresses are lower-cased on purpose: the explorer spellings use the RSK (EIP-1191) checksum,
@@ -80,6 +82,14 @@ function deployed() {
   return { d, job: new Contract(d.agentJobERC20, art("AgentJobERC20").abi, provider), ev: new Contract(d.evaluator, art("PredgeNoObjectionEvaluator").abi, provider), token: new Contract(d.token, ERC20_ABI, provider) };
 }
 
+/** A job keeps the evaluator it was created with, which can be older than the one in the deploy file. */
+async function jobAndEvaluator(id) {
+  const { job, token } = deployed();
+  const j = await job.getJob(id);
+  if (Number(j.state) === 0) throw new Error(`job ${id} does not exist on ${await job.getAddress()}`);
+  return { job, token, j, ev: new Contract(j.evaluator, art("PredgeNoObjectionEvaluator").abi, provider) };
+}
+
 // ------------------------------------------------------------------ tx helpers (Rootstock: legacy type-0 only)
 async function txo() { return { type: 0, gasPrice: (BigInt(await provider.send("eth_gasPrice", [])) * 12n) / 10n }; }
 function guardWrite() {
@@ -113,9 +123,14 @@ function loadEvidence() {
   const f = opt("evidence");
   if (!f) throw new Error("--evidence <file> required (make one with the `evidence` command)");
   const e = JSON.parse(readFileSync(f, "utf8"));
+  assertDistinct(e.itemHashes);
   return { checklistDocHash: e.checklistDocHash, itemHashes: e.itemHashes };
 }
-const manifestOf = (e) => AbiCoder.defaultAbiCoder().encode(["bytes32", "bytes32[]"], [e.checklistDocHash, e.itemHashes]);
+/** The evaluator refuses a package with two equal hashes, so stop before anything is submitted. */
+function assertDistinct(hashes) {
+  const i = hashes.findIndex((h, k) => hashes.indexOf(h) !== k);
+  if (i >= 0) throw new Error(`items ${hashes.indexOf(hashes[i]) + 1} and ${i + 1} have the same evidence. Each checklist item needs its own: if one file covers both, add a second file to one of them (a.pdf+note.txt).`);
+}
 const textHash = (label) => { const f = opt("file"); return f ? sha256(readFileSync(f)) : keccak256(toUtf8Bytes(opt("text") ?? (() => { throw new Error(`--text "..." or --file <path> required for the ${label}`); })())); };
 const jobIdArg = () => { const j = opt("job"); if (!j) throw new Error("--job <id> required"); return BigInt(j); };
 
@@ -161,11 +176,11 @@ const commands = {
     const E = art("PredgeNoObjectionEvaluator");
     const ev = await new ContractFactory(E.abi, E.bytecode.object, dep).deploy(prev.agentJobERC20, reviewer, BigInt(Math.round(objectionDays * 86400)), o);
     await waitTx("deploy PredgeNoObjectionEvaluator", Promise.resolve(ev.deploymentTransaction()));
-    const archive = f.replace(/\.json$/, `.${prev.deployedAt.slice(0, 10)}.json`);
+    const archive = f.replace(/\.json$/, `.${(prev.evaluatorDeployedAt ?? prev.deployedAt).slice(0, 10)}.json`);
     if (!existsSync(archive)) writeFileSync(archive, JSON.stringify(prev, null, 2) + "\n");
     const rec = { ...prev, evaluator: await ev.getAddress(), reviewer, objectionPeriodSeconds: Math.round(objectionDays * 86400),
       deployTxs: { ...prev.deployTxs, evaluator: ev.deploymentTransaction().hash },
-      evaluatorDeployedAt: new Date().toISOString(), previousEvaluators: [...(prev.previousEvaluators ?? []), prev.evaluator] };
+      evaluatorDeployedAt: new Date().toISOString(), evaluatorSmoke: undefined, previousEvaluators: [...(prev.previousEvaluators ?? []), prev.evaluator] };
     writeFileSync(f, JSON.stringify(rec, null, 2) + "\n");
     console.log(JSON.stringify(rec, null, 2));
   },
@@ -180,9 +195,9 @@ const commands = {
       return { files, fileSha256: hs, itemHash: hs.length === 1 ? hs[0] : sha256(concat(hs.map(getBytes))) };
     });
     const e = { checklist: cl, checklistDocHash, items, itemHashes: items.map((i) => i.itemHash), rule: "itemHash = sha256(file), or sha256(concat(sha256(file_i))) for several files per item" };
-    e.manifestSha256 = sha256(manifestOf(e));
+    assertDistinct(e.itemHashes);
     writeFileSync(out, JSON.stringify(e, null, 2) + "\n");
-    console.log(`wrote ${out}: ${items.length} items, manifest sha256 ${e.manifestSha256}`);
+    console.log(`wrote ${out}: ${items.length} items`);
   },
 
   async create() {
@@ -207,31 +222,30 @@ const commands = {
   },
 
   async submit() {
-    const { job } = deployed();
-    const id = jobIdArg(), e = loadEvidence(), m = manifestOf(e);
-    const j = await job.getJob(id);
+    const id = jobIdArg(), e = loadEvidence();
+    const { job, j } = await jobAndEvaluator(id);
+    const m = encodeManifest(ethers, { evaluator: j.evaluator, jobId: id, checklistHash: e.checklistDocHash, itemHashes: e.itemHashes, chainId: CHAIN_ID });
     await act("submit evidence manifest", j.provider, await job.getAddress(), job.interface.encodeFunctionData("submit", [id, sha256(m), m]));
   },
 
   async object() {
-    const { job, ev } = deployed();
     const id = jobIdArg(), h = textHash("objection");
-    const j = await job.getJob(id);
+    const { ev, j } = await jobAndEvaluator(id);
     console.log(`objection hash ${h} (keep the written objection: only its hash goes on-chain)`);
     await act("client object", j.client, await ev.getAddress(), ev.interface.encodeFunctionData("object", [id, h]));
   },
 
   async resolve() {
-    const { ev } = deployed();
     const id = jobIdArg();
+    const { ev } = await jobAndEvaluator(id);
     if (flag("pay") === flag("refund")) throw new Error("pass exactly one of --pay / --refund");
     const h = textHash("decision");
     await act(`reviewer resolve (${flag("pay") ? "pay provider" : "refund client"})`, await ev.reviewer(), await ev.getAddress(), ev.interface.encodeFunctionData("resolve", [id, flag("pay"), h]));
   },
 
   async release() {
-    const { ev } = deployed();
     const id = jobIdArg(), e = loadEvidence();
+    const { ev } = await jobAndEvaluator(id);
     const from = opt("from", W.deployer?.address);
     await act("releaseOnSilence", from, await ev.getAddress(), ev.interface.encodeFunctionData("releaseOnSilence", [id, e.checklistDocHash, e.itemHashes]));
   },
@@ -253,9 +267,9 @@ const commands = {
   },
 
   async status() {
-    const { job, ev, token } = deployed();
     const id = jobIdArg();
-    const j = await job.getJob(id), dec = await token.decimals();
+    const { job, ev, token, j } = await jobAndEvaluator(id);
+    const dec = await token.decimals();
     const now = (await provider.getBlock("latest")).timestamp;
     const d = await readJobDeadlines({ job, evaluator: ev, jobId: id, now, timeZone: opt("tz", "UTC") });
     const o = await ev.objectionOf(id);

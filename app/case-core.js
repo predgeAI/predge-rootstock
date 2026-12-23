@@ -6,9 +6,20 @@
 // Every change is a record signed by the wallet that made it (EIP-712 signature: no transaction, no gas).
 // Records are kept off-chain in the private case record. Only hashes go on-chain:
 //   specHash of milestone job k = evaluator.specHashFor(checklistHash, number of items in milestone k)
-//   manifest submitted for job k = abi.encode(checklistHash, itemHashes)  (sha256 of it is the deliverable)
+//   manifest submitted for job k = encodeManifest(...) below  (sha256 of it is the deliverable)
 //   itemHash = keccak256(canonical({caseId, itemId, records: [hashes of the item's evidence and review records]}))
 // Item approvals never move money; money moves per milestone job only (the unchanged contracts).
+
+/** Evaluators deployed before 23 Dec 2026. Their manifest names only the checklist and the files. */
+export const LEGACY_EVALUATORS = ["0xca4e20f5903f795374b96331011aaa24c45f6316", "0x0348d816f1f131acce179b113c9b75a552483a25"];
+
+/** The bytes a contractor submits: PredgeNoObjectionEvaluator.manifestFor for the evaluator of that job. */
+export function encodeManifest(ethers, { evaluator, jobId, checklistHash, itemHashes, chainId = 31 }) {
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  if (LEGACY_EVALUATORS.includes(String(evaluator).toLowerCase())) return coder.encode(["bytes32", "bytes32[]"], [checklistHash, itemHashes]);
+  return coder.encode(["bytes32", "uint256", "address", "uint256", "bytes32", "bytes32[]"],
+    [ethers.id("predge.rsk-poc.evidence-manifest.v2"), chainId, evaluator, jobId, checklistHash, itemHashes]);
+}
 
 export const CASE_DOMAIN = { name: "Predge case record", version: "1", chainId: 31 };
 export const SESSION_TYPES = {
@@ -176,8 +187,8 @@ export function makeCore(ethers) {
   }
 
   const itemHash = (caseId, itemId, recordHashes) => hashJson({ caseId, itemId, records: recordHashes });
-  const manifestOf = (checklistHash, itemHashes) => ethers.AbiCoder.defaultAbiCoder().encode(["bytes32", "bytes32[]"], [checklistHash, itemHashes]);
-  const manifestSha256 = (checklistHash, itemHashes) => ethers.sha256(manifestOf(checklistHash, itemHashes));
+  /** Manifest bytes of a linked milestone job, in the format its evaluator expects. */
+  const manifestOf = (st, jobId, itemHashes) => encodeManifest(ethers, { evaluator: st.evaluator, jobId, checklistHash: st.checklistHash, itemHashes, chainId: st.chainId });
 
   /** Folds the ordered records of a case into the current state shown by the pages. */
   function deriveCase(records) {
@@ -227,7 +238,8 @@ export function makeCore(ethers) {
       return { itemId: id, records: [...it.uploads, ...it.reviews].sort(byArrival).map((r) => r.hash) };
     });
     const itemHashes = items.map((x) => itemHash(st.caseId, x.itemId, x.records));
-    return { milestone: key, items, itemHashes, manifestSha256: manifestSha256(st.checklistHash, itemHashes) };
+    if (!m.job) fail("not_linked", `milestone ${key} has no job yet`);
+    return { milestone: key, items, itemHashes, manifestSha256: ethers.sha256(manifestOf(st, m.job.jobId, itemHashes)) };
   }
 
   /**
@@ -333,7 +345,7 @@ export function makeCore(ethers) {
     return items;
   }
 
-  return { canonical, hashJson, textHash, typedRecord, recordHash, verifyRecord, verifySession, itemHash, manifestOf, manifestSha256, deriveCase, packageFor, checkRecord, checkCreate, checklistItems };
+  return { canonical, hashJson, textHash, typedRecord, recordHash, verifyRecord, verifySession, itemHash, manifestOf, deriveCase, packageFor, checkRecord, checkCreate, checklistItems };
 }
 
 function atobUtf8(b64) {

@@ -3,7 +3,7 @@ pragma solidity 0.8.26;
 
 import {Test} from "forge-std/Test.sol";
 import {PredgeValidatorBond} from "../../contracts/PredgeValidatorBond.sol";
-import {AgentJob} from "../../contracts/AgentJob.sol";
+import {AgentJobV2} from "../../contracts/v2/AgentJobV2.sol";
 import {MockJob} from "./mocks/MockJob.sol";
 import {ToggleReceiver, Reenterer} from "./utils/Actors.sol";
 
@@ -27,7 +27,7 @@ contract ReleaseReenterer {
 
 contract PredgeValidatorBondTest is Test {
     PredgeValidatorBond bond;
-    AgentJob job;
+    AgentJobV2 job;
     address owner = makeAddr("owner");
     address val = makeAddr("validator");
     address val2 = makeAddr("validator2");
@@ -35,6 +35,8 @@ contract PredgeValidatorBondTest is Test {
     address provider = makeAddr("provider");
     address anyone = makeAddr("anyone");
     uint64 constant WINDOW = 1 days;
+    uint64 constant EVAL_WINDOW = 7 days;
+    uint64 constant EXPIRY = 30 days;
     bytes32 constant REQ = keccak256("request");
     bytes32 constant GOOD = keccak256("expected deliverable");
     bytes32 constant BAD = keccak256("garbage");
@@ -50,7 +52,7 @@ contract PredgeValidatorBondTest is Test {
 
     function setUp() public {
         vm.warp(1_700_000_000);
-        job = new AgentJob();
+        job = new AgentJobV2(EVAL_WINDOW);
         vm.prank(owner);
         bond = new PredgeValidatorBond(val, address(job), WINDOW);
         vm.deal(val, 1_000 ether);
@@ -60,7 +62,7 @@ contract PredgeValidatorBondTest is Test {
 
     function _newJob(bytes32 spec, address evaluator) internal returns (uint256 id) {
         vm.prank(client);
-        id = job.createJob{value: 1 ether}(provider, evaluator, spec);
+        id = job.createJob{value: 1 ether}(provider, evaluator, spec, uint64(block.timestamp) + EXPIRY);
     }
 
     function _stake() internal {
@@ -73,7 +75,9 @@ contract PredgeValidatorBondTest is Test {
         job.submit(jobId, d, "");
     }
 
+    /// A verdict is only accepted after the block of the stake, so move on by one Rootstock block.
     function _score(uint8 s) internal {
+        vm.warp(block.timestamp + 30);
         vm.prank(val);
         bond.recordScore(REQ, s);
     }
@@ -195,12 +199,17 @@ contract PredgeValidatorBondTest is Test {
         bond.stakeAndCommit{value: B}(REQ, GOOD, 999);
     }
 
+    /// AgentJobV2 already refuses such a job; the bond checks again, for any other job contract.
     function test_stake_revert_providerIsValidator() public {
         vm.prank(client);
-        uint256 id = job.createJob{value: 1}(val, val, keccak256("self"));
+        vm.expectRevert(AgentJobV2.EvaluatorNotIndependent.selector);
+        job.createJob{value: 1}(val, val, REQ, uint64(block.timestamp) + EXPIRY);
+        MockJob mj = new MockJob();
+        PredgeValidatorBond b2 = new PredgeValidatorBond(val, address(mj), WINDOW);
+        mj.set(1, val, val, REQ, 0, 1);
         vm.prank(val);
         vm.expectRevert(PredgeValidatorBond.ProviderIsValidator.selector);
-        bond.stakeAndCommit{value: B}(keccak256("self"), GOOD, id);
+        b2.stakeAndCommit{value: B}(REQ, GOOD, 1);
     }
 
     /// The test must be committed before the work: once a deliverable is public, a validator
@@ -227,7 +236,8 @@ contract PredgeValidatorBondTest is Test {
         vm.warp(block.timestamp + 10);
         vm.expectEmit(true, false, false, true, address(bond));
         emit Scored(REQ, 100, uint64(block.timestamp));
-        _score(100);
+        vm.prank(val);
+        bond.recordScore(REQ, 100);
         PredgeValidatorBond.Stake memory s = _stake_();
         assertTrue(s.scored);
         assertEq(s.score, 100);
@@ -287,6 +297,7 @@ contract PredgeValidatorBondTest is Test {
     /// A verdict before delivery cannot be challenged, so it must not be recordable at all.
     function test_score_revert_beforeSubmission() public {
         _stake();
+        vm.warp(block.timestamp + 30);
         vm.prank(val);
         vm.expectRevert(PredgeValidatorBond.NotSubmitted.selector);
         bond.recordScore(REQ, 100);
@@ -445,6 +456,7 @@ contract PredgeValidatorBondTest is Test {
         v.exec(address(bond), B, abi.encodeCall(PredgeValidatorBond.stakeAndCommit, (keccak256("t"), GOOD, id)));
         vm.prank(provider);
         job.submit(id, BAD, "");
+        vm.warp(block.timestamp + 30);
         v.exec(address(bond), 0, abi.encodeCall(PredgeValidatorBond.recordScore, (keccak256("t"), 0)));
         vm.warp(block.timestamp + WINDOW);
         v.setAccept(false);
@@ -479,14 +491,15 @@ contract PredgeValidatorBondTest is Test {
         vm.prank(owner);
         PredgeValidatorBond b2 = new PredgeValidatorBond(val, address(mj), WINDOW);
         vm.startPrank(val);
-        for (uint8 st = 0; st < 5; st++) {
+        for (uint8 st = 0; st < 6; st++) {
             if (st == 1) continue;
             mj.set(1, provider, val, REQ, BAD, st);
             vm.expectRevert(PredgeValidatorBond.JobNotOpen.selector);
             b2.stakeAndCommit{value: B}(REQ, GOOD, 1);
         }
-        mj.set(1, provider, val, REQ, BAD, 1);
+        mj.set(1, provider, val, REQ, 0, 1);
         b2.stakeAndCommit{value: B}(REQ, GOOD, 1);
+        vm.warp(block.timestamp + 30);
         vm.expectRevert(PredgeValidatorBond.NotSubmitted.selector);
         b2.recordScore(REQ, 100);
         mj.set(1, provider, val, REQ, BAD, 2); // first state with something to judge
@@ -509,6 +522,7 @@ contract PredgeValidatorBondTest is Test {
         _submit(GOOD); // job #1 delivers GOOD
         vm.prank(provider);
         job.submit(id2, BAD, ""); // job #2 delivers BAD
+        vm.warp(block.timestamp + 30);
         vm.prank(val);
         bond.recordScore(req2, 100);
         assertEq(_stakeOf(req2).jobId, id2);
@@ -545,6 +559,11 @@ contract PredgeValidatorBondTest is Test {
         vm.prank(anyone);
         vm.expectRevert(PredgeValidatorBond.NotValidator.selector);
         bond.release(REQ);
+        vm.warp(block.timestamp + EXPIRY - 1);
+        vm.prank(val);
+        vm.expectRevert(PredgeValidatorBond.JobNotExpired.selector); // the provider can still submit
+        bond.release(REQ);
+        vm.warp(block.timestamp + 1);
         vm.expectEmit(true, false, false, true, address(bond));
         emit Released(REQ, B);
         vm.startPrank(val);
@@ -555,14 +574,49 @@ contract PredgeValidatorBondTest is Test {
         bond.release(REQ);
         vm.expectRevert(PredgeValidatorBond.AlreadyCommitted.selector);
         bond.stakeAndCommit{value: B}(REQ, GOOD, jobId);
-        vm.stopPrank();
-        _submit(GOOD);
-        vm.startPrank(val);
+        vm.expectRevert(PredgeValidatorBond.NotSubmitted.selector);
         bond.recordScore(REQ, 100);
-        vm.warp(block.timestamp + WINDOW);
-        vm.expectRevert(PredgeValidatorBond.Closed.selector);
-        bond.reclaim(REQ);
         vm.stopPrank();
+    }
+
+    /// The refund moves the job to Expired. That is a state above Submitted, but there is no work in it.
+    function test_expiredWithoutSubmission_cannotBeScoredOnlyReleased() public {
+        _stake();
+        vm.warp(block.timestamp + EXPIRY);
+        job.claimRefund(jobId);
+        vm.startPrank(val);
+        vm.expectRevert(PredgeValidatorBond.NotSubmitted.selector);
+        bond.recordScore(REQ, 0);
+        bond.release(REQ);
+        vm.stopPrank();
+        assertEq(bond.totalBonded(), 0);
+    }
+
+    /// If the evaluator stays silent the client is refunded, but the submitted work can still be judged.
+    function test_expiredAfterSubmission_isStillJudged() public {
+        _stake();
+        _submit(BAD);
+        vm.warp(block.timestamp + EVAL_WINDOW + EXPIRY);
+        job.claimRefund(jobId);
+        vm.prank(val);
+        vm.expectRevert(PredgeValidatorBond.JobNotOpen.selector);
+        bond.release(REQ);
+        _score(100);
+        vm.prank(anyone);
+        bond.challenge(REQ);
+        assertEq(anyone.balance, B);
+    }
+
+    /// Delynith #3: the stake has to be older than the verdict.
+    function test_score_revert_inTheBlockOfTheStake() public {
+        _stake();
+        _submit(GOOD);
+        vm.prank(val);
+        vm.expectRevert(PredgeValidatorBond.SameBlock.selector);
+        bond.recordScore(REQ, 100);
+        vm.warp(block.timestamp + 1);
+        vm.prank(val);
+        bond.recordScore(REQ, 100);
     }
 
     function test_release_revert_onceSubmittedOrScored() public {
@@ -594,6 +648,7 @@ contract PredgeValidatorBondTest is Test {
         vm.deal(address(v), 2 * B);
         v.stake(bond, a, ja, B);
         v.stake(bond, b, jb, B);
+        vm.warp(block.timestamp + EXPIRY);
         vm.expectRevert(PredgeValidatorBond.TransferFailed.selector);
         v.release(bond, a);
         assertEq(address(bond).balance, 2 * B);
@@ -633,7 +688,7 @@ contract PredgeValidatorBondTest is Test {
 
     // ───────────── fuzz ─────────────
     function testFuzz_verdictSlashableIffLie(bytes32 expected, bytes32 delivered, bool pass) public {
-        vm.assume(expected != bytes32(0));
+        vm.assume(expected != bytes32(0) && delivered != bytes32(0)); // AgentJobV2 refuses an empty hash
         vm.prank(val);
         bond.stakeAndCommit{value: B}(REQ, expected, jobId);
         _submit(delivered);

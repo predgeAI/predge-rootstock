@@ -45,6 +45,7 @@ contract VerdictAnchor {
     error UnknownBatch();
     error AlreadyAnchored();
     error DuplicateRoot();
+    error EmptyBtcAnchor();
 
     modifier onlyOwner()    { if (msg.sender != owner)    revert NotOwner();    _; }
     modifier onlyAnchorer() { if (msg.sender != anchorer) revert NotAnchorer(); _; }
@@ -80,6 +81,8 @@ contract VerdictAnchor {
         external
         onlyAnchorer
     {
+        // A zero txid would be stored as "not anchored" and could be overwritten later.
+        if (btcTxid == bytes32(0) || btcBlockHeight == 0 || btcAnchoredAt == 0) revert EmptyBtcAnchor();
         Anchor storage a = batchOf[batchId];
         if (a.rskCommittedAt == 0) revert UnknownBatch();
         if (a.btcTxid != bytes32(0)) revert AlreadyAnchored();

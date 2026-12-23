@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @title  AgentJob
+/// @title  AgentJob (superseded by v2/AgentJobV2.sol, do not use for new jobs)
+/// @dev    Kept as the source of the contract deployed on 14 August 2026. It lets a client or a provider
+///         be the evaluator, has no expiry or refund, and pushes payouts, so a job can get stuck.
+///         `AgentJobV2` fixes all three, and `PredgeValidatorBond` now reads `AgentJobV2`.
 /// @notice A minimal ERC-8183-style agent job with escrowed USDC, whose EVALUATOR is a
 ///         Predge validator. ERC-8183 is Arc's job standard, and its trust hole is explicit:
 ///         "the client is also the evaluator" — whoever pays decides whether the work passed.
@@ -17,7 +20,7 @@ pragma solidity ^0.8.24;
 ///         Lifecycle: createJob (client escrows USDC, names evaluator + spec) → submit
 ///         (provider) → complete (evaluator pays provider) / reject (evaluator refunds client).
 ///
-/// @dev    Native value = USDC on Arc. Evaluator-gated, checks-effects-interactions, no admin
+///         Native value = USDC on Arc. Evaluator-gated, checks-effects-interactions, no admin
 ///         override of a verdict. Deliberately tiny; this is the counterparty-side contract a
 ///         real client deploys/uses — Predge only ever holds the evaluator seat.
 contract AgentJob {

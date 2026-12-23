@@ -1,32 +1,26 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
-/// @notice Programmable stand-in for AgentJob's `jobs(uint256)` getter, so the bond can be
-///         driven through job states the real AgentJob only reaches via its own flow.
+import {IAgentJobV2} from "../../../contracts/v2/interfaces/IAgentJobV2.sol";
+
+/// @notice Programmable stand-in for AgentJobV2's `getJob`, so the bond can be driven through job
+///         states the real contract only reaches via its own flow, or never reaches.
 contract MockJob {
-    struct J {
-        address client;
-        address provider;
-        address evaluator;
-        uint96 escrow;
-        bytes32 specHash;
-        bytes32 deliverable;
-        bytes32 reason;
-        uint8 state;
-    }
+    mapping(uint256 => IAgentJobV2.Job) internal _j;
 
-    mapping(uint256 => J) internal _j;
-
+    /// A job counts as submitted when `deliverable` is not empty.
     function set(uint256 id, address provider, address evaluator, bytes32 specHash, bytes32 deliverable, uint8 state) external {
-        _j[id] = J(address(0xC11E), provider, evaluator, 0, specHash, deliverable, bytes32(0), state);
+        IAgentJobV2.Job storage j = _j[id];
+        j.client = address(0xC11E);
+        j.provider = provider;
+        j.evaluator = evaluator;
+        j.specHash = specHash;
+        j.deliverable = deliverable;
+        j.submittedAt = deliverable == bytes32(0) ? 0 : uint64(block.timestamp);
+        j.state = IAgentJobV2.State(state);
     }
 
-    function jobs(uint256 id)
-        external
-        view
-        returns (address, address, address, uint96, bytes32, bytes32, bytes32, uint8)
-    {
-        J storage j = _j[id];
-        return (j.client, j.provider, j.evaluator, j.escrow, j.specHash, j.deliverable, j.reason, j.state);
+    function getJob(uint256 id) external view returns (IAgentJobV2.Job memory) {
+        return _j[id];
     }
 }

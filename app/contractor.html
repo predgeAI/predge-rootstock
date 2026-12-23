@@ -256,7 +256,7 @@ async function submitPackage(key) {
     const pkg = core.packageFor(st, key);
     show("msMsg", "info", t("ctr.pkgSign"));
     await signAndPost(st.caseId, "package", { ...pkg, jobId: m.job.jobId, checklistHash: st.checklistHash }, t("sum.package", { key, id: m.job.jobId }));
-    const manifest = core.manifestOf(st.checklistHash, pkg.itemHashes);
+    const manifest = core.manifestOf(st, m.job.jobId, pkg.itemHashes);
     const job = new ethers.Contract(CFG.JOB_ADDR, JOB_ABI, W.signer);
     const id = BigInt(m.job.jobId);
     show("msMsg", "info", t("ctr.pkgTx"));

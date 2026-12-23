@@ -23,11 +23,13 @@ interface IAgentJobV2Window {
 ///              escrowing the milestone amount. `checklistDocHash` is the hash of the agreed evidence checklist
 ///              (n required items). Only hashes go on-chain.
 ///           2. Contractor: `submit(jobId, sha256(manifest), manifest)` before the expiry, where
-///              `manifest = manifestFor(checklistDocHash, fileHashes)` and `fileHashes` has one non-zero hash per
-///              checklist item. `AgentJobV2` hashes the bytes on-chain.
+///              `manifest = manifestFor(jobId, checklistDocHash, fileHashes)` and `fileHashes` has one hash per
+///              checklist item, none empty and no two equal. The manifest names the chain, this contract and the
+///              job, so the bytes submitted to one job are never a valid package for another.
+///              `AgentJobV2` hashes the bytes on-chain.
 ///           3a. No objection: once `objectionPeriod` has passed since the submission, ANYONE calls
 ///               `releaseOnSilence` with the preimage. It checks the package deterministically (bound to the
-///               committed checklist, n items, no empty item, hashed on-chain) and completes the job: the
+///               committed checklist and to this job, n distinct items, no empty item, hashed on-chain) and completes the job: the
 ///               contractor is credited.
 ///           3b. Objection: the client calls `object(jobId, objectionHash)` before `objectionPeriod` ends
 ///               (the objection text stays off-chain; its hash is recorded). The job is on hold: nobody can
@@ -38,10 +40,16 @@ interface IAgentJobV2Window {
 ///
 ///         Out of scope by design (PoC agreed on the Rootstock forum, #30/#31): no judgement of photos or
 ///         volumes, no staged/multi-milestone logic (one milestone = one job), no bond, no slashing.
+///         The contract compares hashes and never sees the files: a contractor can still list the files of an
+///         earlier job in a new manifest. Catching that is what the client's objection period is for.
 ///         The reviewer is trusted for objected jobs only and cannot touch a job without an objection.
 contract PredgeNoObjectionEvaluator {
     bytes32 public constant CHECKLIST_TAG = keccak256("predge.rsk-poc.evidence-checklist.v1");
     bytes32 public constant RELEASE_TAG = keccak256("predge.rsk-poc.release-on-silence.v1");
+    bytes32 public constant MANIFEST_TAG = keccak256("predge.rsk-poc.evidence-manifest.v2");
+    /// @notice Least time between the end of the objection period and the end of the job's evaluation window.
+    ///         Release on silence and the reviewer's decision both have to be mined in it.
+    uint64 public constant MIN_SETTLEMENT_TIME = 1 days;
     /// @notice Most checklist items a job may commit. Keeps `releaseOnSilence` (re-encode, sha256 and a
     ///         per-item loop) far below any block gas limit, so a submitted complete package can always be
     ///         released. Real checklists have a handful of items.
@@ -88,7 +96,7 @@ contract PredgeNoObjectionEvaluator {
         if (job_ == address(0) || reviewer_ == address(0)) revert ZeroAddress();
         uint64 w = IAgentJobV2Window(job_).evaluationWindow();
         // The release after silence and the reviewer's decision must both fit inside the job's window.
-        if (objectionPeriod_ == 0 || objectionPeriod_ >= w) revert BadPeriod();
+        if (objectionPeriod_ == 0 || uint256(objectionPeriod_) + MIN_SETTLEMENT_TIME > w) revert BadPeriod();
         job = IAgentJobV2(job_);
         reviewer = reviewer_;
         objectionPeriod = objectionPeriod_;
@@ -105,12 +113,17 @@ contract PredgeNoObjectionEvaluator {
     }
 
     /// @notice The bytes the contractor submits as the job output (their sha256 is the deliverable).
-    function manifestFor(bytes32 checklistDocHash, bytes32[] calldata fileHashes) external pure returns (bytes memory) {
-        return abi.encode(checklistDocHash, fileHashes);
+    function manifestFor(uint256 jobId, bytes32 checklistDocHash, bytes32[] calldata fileHashes)
+        public
+        view
+        returns (bytes memory)
+    {
+        return abi.encode(MANIFEST_TAG, block.chainid, address(this), jobId, checklistDocHash, fileHashes);
     }
 
     /// @notice Deterministic package check for a submitted job: the manifest was hashed on-chain, it is
-    ///         bound to the committed checklist, it has exactly the committed number of items and none is empty.
+    ///         bound to this job and to the committed checklist, it has exactly the committed number of items,
+    ///         none is empty and no two are equal.
     function packageComplete(uint256 jobId, bytes32 checklistDocHash, bytes32[] calldata fileHashes)
         public
         view
@@ -120,11 +133,34 @@ contract PredgeNoObjectionEvaluator {
         IAgentJobV2.Job memory j = job.getJob(jobId);
         if (j.evaluator != address(this) || j.state != IAgentJobV2.State.Submitted || !j.hashedOnChain) return false;
         if (j.specHash != specHashFor(checklistDocHash, fileHashes.length)) return false;
-        if (sha256(abi.encode(checklistDocHash, fileHashes)) != j.deliverable) return false;
-        for (uint256 i; i < fileHashes.length; ++i) {
-            if (fileHashes[i] == bytes32(0)) return false;
+        if (sha256(manifestFor(jobId, checklistDocHash, fileHashes)) != j.deliverable) return false;
+        return _distinctAndNonZero(fileHashes);
+    }
+
+    /// @dev A hash set in memory. Comparing every pair would cost millions of gas at MAX_ITEMS. The set is at
+    ///      least twice as large as the list, so a free slot always exists and the inner loop ends. Hashes
+    ///      picked to collide make it slower, but still fit in a Rootstock block (see the gas tests).
+    function _distinctAndNonZero(bytes32[] calldata h) private pure returns (bool ok) {
+        uint256 size = 2;
+        while (size < 2 * h.length) size <<= 1;
+        bytes32[] memory set = new bytes32[](size);
+        assembly ("memory-safe") {
+            let slots := add(set, 0x20)
+            let mask := sub(shl(5, size), 1) // byte offsets inside `slots`
+            let end := add(h.offset, shl(5, h.length))
+            ok := 1
+            for { let p := h.offset } lt(p, end) { p := add(p, 0x20) } {
+                let v := calldataload(p)
+                if iszero(v) { ok := 0 break }
+                let at := and(shl(5, v), mask)
+                for { let seen := mload(add(slots, at)) } seen { seen := mload(add(slots, at)) } {
+                    if eq(seen, v) { ok := 0 break }
+                    at := and(add(at, 0x20), mask)
+                }
+                if iszero(ok) { break }
+                mstore(add(slots, at), v)
+            }
         }
-        return true;
     }
 
     function objectionOf(uint256 jobId) external view returns (Objection memory) {

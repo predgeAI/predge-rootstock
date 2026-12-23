@@ -48,7 +48,7 @@ contract AgentJobERC20ForkTest is Test {
         vm.stopPrank();
         assertEq(usd.balanceOf(address(job)), AMT);
 
-        bytes memory m = abi.encode(checklist, files);
+        bytes memory m = ev.manifestFor(id, checklist, files);
         bytes32 d = sha256(m);
         vm.prank(provider);
         job.submit(id, d, m);

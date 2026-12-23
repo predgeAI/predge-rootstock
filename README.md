@@ -30,14 +30,15 @@ settlement in one stack.)
 
 - **`PredgeAgentValidator`** — a native ERC-8004 Validation Registry (`validationRequest` /
   `validationResponse` / `getValidationStatus` / `getSummary` — canonical signatures) with the guarantee
-  the standard leaves open: the response reverts unless the request was recorded first, and is written
-  exactly once. Any ERC-8004 consumer settles against it with no adapter.
+  the standard leaves open: the response reverts unless the request was recorded in an earlier block, and is
+  written exactly once. Only the validator records requests, so nobody can take a request hash first for
+  another agent. Any ERC-8004 consumer settles against it with no adapter.
 - **`PredgeValidatorBond`** — the validator stakes native rBTC (= Bitcoin) behind every verdict; anyone
-  can slash a verdict that contradicts the hash the provider submitted to `AgentJob`. A challenge against a
+  can slash a verdict that contradicts the hash the provider submitted to `AgentJobV2`. A challenge against a
   verdict that matches it reverts. The validator reclaims after a dispute window that starts at the verdict.
   Contracts deployed before 22 December 2026 did not hold this, see [the fix](#bond-contract-fix-22-december-2026).
-- **`AgentJob`** — a minimal ERC-8183 job (`createJob` / `submit` / `complete` / `reject`, evaluator-gated
-  signatures preserved) where the *client* names Predge as the independent evaluator, escrows rBTC, and
+- **`AgentJobV2`** — a minimal ERC-8183 job (`createJob` / `submit` / `complete` / `reject`, evaluator-gated
+  signatures preserved, with an expiry, a refund and pull payouts) where the *client* names Predge as the independent evaluator, escrows rBTC, and
   the evaluator settles on the committed test — closing the "client is also the evaluator" hole.
 
 Plus a `MockUSDC` stablecoin **only** for the x402 payment-layer demo (Rootstock has no canonical USDC,
@@ -48,29 +49,36 @@ and the bond/escrow layer uses native rBTC — the paid-token layer is separate 
 
 | Contract | Address |
 |---|---|
-| PredgeAgentValidator | [`0x7041Ed7B6D33F6A8D2605b120194645765d67a85`](https://explorer.testnet.rootstock.io/address/0x7041Ed7B6D33F6A8D2605b120194645765d67a85) |
-| PredgeValidatorBond (from 22 Dec 2026, one-day dispute window) | [`0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0`](https://explorer.testnet.rootstock.io/address/0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0) |
-| PredgeValidatorBond, old, **do not use** | [`0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2`](https://explorer.testnet.rootstock.io/address/0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2) |
-| AgentJob             | [`0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E`](https://explorer.testnet.rootstock.io/address/0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E) |
+| PredgeAgentValidator (from 23 Dec 2026) | [`0x8d9BDaDF970664aF134A8E238645D01D480Aa5C4`](https://rootstock-testnet.blockscout.com/address/0x8d9BDaDF970664aF134A8E238645D01D480Aa5C4) |
+| PredgeAgentValidator, old, **do not use** | [`0x7041Ed7B6D33F6A8D2605b120194645765d67a85`](https://explorer.testnet.rootstock.io/address/0x7041Ed7B6D33F6A8D2605b120194645765d67a85) |
+| PredgeValidatorBond (from 23 Dec 2026, one-day dispute window) | [`0x05298487b15160ac0aB96a1758767e77E60Ff217`](https://rootstock-testnet.blockscout.com/address/0x05298487b15160ac0aB96a1758767e77E60Ff217) |
+| PredgeValidatorBond of 22 Dec 2026, old, **do not use** | [`0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0`](https://explorer.testnet.rootstock.io/address/0xA820686514b5aad0cD2F770418F2FBFb10f3Fcb0) |
+| PredgeValidatorBond of 14 Aug 2026, old, **do not use** | [`0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2`](https://explorer.testnet.rootstock.io/address/0xC2c4F125371c319D5bF5Ee49fEC5b4cB6787F5D2) |
+| AgentJobV2 (native escrow for the bond, from 23 Dec 2026) | [`0x46910A830e6E562ba0d0d270FfaeC8E4FEefdBE2`](https://rootstock-testnet.blockscout.com/address/0x46910A830e6E562ba0d0d270FfaeC8E4FEefdBE2) |
+| AgentJob, old, **do not use** | [`0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E`](https://explorer.testnet.rootstock.io/address/0x2Bf0EaAc5FA4EaF36AA3a55883F6ba642385690E) |
+| VerdictAnchor (from 23 Dec 2026) | [`0x89E1552be01569515704C5ADbF320dAFB4863129`](https://rootstock-testnet.blockscout.com/address/0x89E1552be01569515704C5ADbF320dAFB4863129) |
+| VerdictAnchor, old | [`0xDCf119ACd13d89F2926fF792070c6dA4d4134356`](https://explorer.testnet.rootstock.io/address/0xDCf119ACd13d89F2926fF792070c6dA4d4134356) |
 | MockUSDC (demo)      | [`0x34f4B3Eac9c24448e2BB7623016CDA85487474AB`](https://explorer.testnet.rootstock.io/address/0x34f4B3Eac9c24448e2BB7623016CDA85487474AB) |
 | AgentJobERC20 (USDRIF escrow) | [`0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0`](https://rootstock-testnet.blockscout.com/address/0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0) |
-| PredgeNoObjectionEvaluator (for the USDRIF escrow, v2 with the Savant fixes, from 30 Nov 2026) | [`0x0348d816f1F131AcCE179b113c9b75A552483a25`](https://rootstock-testnet.blockscout.com/address/0x0348d816f1F131AcCE179b113c9b75A552483a25) |
+| PredgeNoObjectionEvaluator v3 (for the USDRIF escrow, with the Delynith Security fixes, from 23 Dec 2026) | [`0x2731208Cccd0960C3633dDCC3beeD056b46067cF`](https://rootstock-testnet.blockscout.com/address/0x2731208Cccd0960C3633dDCC3beeD056b46067cF) |
+| PredgeNoObjectionEvaluator v2 (Savant fixes, jobs created from 30 Nov 2026, and the pilot pages) | [`0x0348d816f1F131AcCE179b113c9b75A552483a25`](https://rootstock-testnet.blockscout.com/address/0x0348d816f1F131AcCE179b113c9b75A552483a25) |
 | PredgeNoObjectionEvaluator v1 (jobs created before 30 Nov 2026) | [`0xca4E20f5903f795374B96331011Aaa24C45f6316`](https://rootstock-testnet.blockscout.com/address/0xca4E20f5903f795374B96331011Aaa24C45f6316) |
 
 ## USDRIF escrow (ERC-20 path)
 
-`AgentJob` above escrows native rBTC only (`msg.value`), and stays as deployed. `contracts/v2/AgentJobERC20.sol`
+`AgentJobV2` above escrows native rBTC only (`msg.value`). `contracts/v2/AgentJobERC20.sol`
 is a separate contract with the same lifecycle, evaluator surface and `getJob` layout as the native `AgentJobV2`
 used for IBUKI job #1, but the escrow is one ERC-20 fixed at deploy time: testnet USDRIF
 (`0x8dbF326E12a9fF37ED6ddf75adA548c2640a6482`, 18 decimals). The client `approve`s, then `createJob(..., amount)`
 pulls exactly `amount` with `transferFrom`. Every payout is a pull credit withdrawn in USDRIF.
 
+- Evaluator v3 (23 Dec 2026): each package is bound to its job, all files in it must differ, and the objection
+  period must end at least a day before the evaluation window. The CLI creates new jobs with v3. The pilot pages
+  still use v2, so those limits are not enforced there yet.
 - Evaluator v2 (30 Nov 2026): the two Savant audit findings are fixed (checklist capped at 256 items; the reviewer
-  cannot be a party to a job they decide). New jobs use the v2 address above; jobs created earlier keep v1, since
-  the evaluator is fixed per job at `createJob`. Smoke run on v2, job 2 on the USDRIF escrow: create, submit,
+  cannot be a party to a job they decide). A job keeps the evaluator it was created with. Smoke run on v2, job 2 on the USDRIF escrow: create, submit,
   object, reviewer pays, contractor withdraws. Deploy: `node script/usdrif-job.mjs deploy-evaluator`.
-- Same objection logic: `PredgeNoObjectionEvaluator` is the unchanged source of the job #1 evaluator
-  (objection period, `releaseOnSilence`, reviewer `resolve`, refund after the window), deployed against the
+- Same objection logic as the job #1 evaluator (objection period, `releaseOnSilence`, reviewer `resolve`, refund after the window), deployed against the
   ERC-20 escrow. Both contracts are verified on Blockscout. Windows: objection 10 days, evaluation 24 days.
 - Token safety: accepts tokens that return `true` or nothing, reverts on `false`; checks the balance delta so a
   fee-on-transfer token cannot under-fund a job; one reentrancy lock over every entry point; no payable
@@ -111,7 +119,7 @@ provider. The verdict side is different. `PredgeValidatorBond` has one `validato
   bond stays locked in the contract.
 - A bond belongs to the key that posted it. After `setValidator`, only that key can score, release or
   reclaim it; the new key can only post new bonds. If the old key is lost, its open bonds are stuck.
-- The bond trusts the `AgentJob` address fixed at deploy time, and the hash the provider submits there.
+- The bond trusts the `AgentJobV2` address fixed at deploy time, and the hash the provider submits there.
   It does not check that the delivered bytes match that hash. A validator and a provider who work
   together can agree on any hash, so the bond protects against a lying validator, not against collusion.
 
@@ -123,15 +131,34 @@ Thanks to Ahmed Ayman for pointing out the rotation problem.
 The earlier `PredgeValidatorBond` had two serious bugs:
 
 1. **The dispute window ran from the stake, not from the verdict.** A validator could wait it out, record
-   a false verdict and reclaim at once. Reported by Delynith.
+   a false verdict and reclaim at once. Reported by Delynith Security.
 2. **`challenge` accepted any bytes from the caller.** Anyone could slash an honest "delivered" verdict
    by submitting garbage. So our claim that honest verdicts could not be slashed was wrong.
 
-The new contract starts the window at the verdict and reads the deliverable hash from `AgentJob`. It also
+The new contract starts the window at the verdict and reads the deliverable hash from the job contract. It also
 requires the bond before the work is submitted, takes a verdict only after it is submitted, keeps each
 bond with the key that posted it, and returns the bond through `release` if nothing was ever submitted.
-The old testnet contract holds no funds and cannot be upgraded. Tests: `test/bond/`. This contract has
-not had an external audit.
+The old testnet contract holds no funds and cannot be upgraded. Tests: `test/bond/`.
+
+### Fixes of 23 December 2026
+
+Delynith Security then reviewed the other contracts and reported five more problems. All five are fixed in the
+contracts deployed on 23 December 2026:
+
+| # | Contract | Problem | Now |
+|---|---|---|---|
+| 2 | `PredgeAgentValidator` | Anyone could record a request, so a stranger could take a request hash for another agent and receive its score | Only the validator records requests |
+| 3 | `PredgeAgentValidator` | A request and its verdict could land in the same block, which proves no order | The verdict must come in a later block. The bond has the same rule for the stake |
+| 4 | `PredgeNoObjectionEvaluator` | One file could fill the whole checklist, and one package could be used for several jobs | All file hashes must differ, and the manifest names the chain, the evaluator and the job |
+| 5 | `AgentJob` | The client or the provider could be the evaluator, a stalled job had no refund, and a recipient that reverts could block the payout | Replaced by `AgentJobV2`: independent evaluator, expiry, refund and pull payouts |
+| 6 | `PredgeNoObjectionEvaluator`, `VerdictAnchor` | The objection period could end a second before the evaluation window, and an empty Bitcoin anchor was accepted and could be overwritten | At least one day between the two, and empty anchors are refused |
+
+Two limits remain. The evaluator compares hashes and does not see the files, so a contractor can still list an
+old file in a new package; the client's objection period is there to catch that. "Independent evaluator" means a
+different address, and the contract cannot tell whether one person controls both.
+
+`release` on the bond now also waits for the job to expire, because the provider can still submit until then.
+Tests: `test/DelynithFindings.t.sol` and `test/bond/`. These contracts have not had a full external audit.
 
 ## Positioning — what this is and isn't
 
