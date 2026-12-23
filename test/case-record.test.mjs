@@ -12,7 +12,7 @@ import { fsStore } from "../app/api/_lib/store.mjs";
 
 const core = makeCore(ethers);
 const client = ethers.Wallet.createRandom(), contractor = ethers.Wallet.createRandom(), reviewer = ethers.Wallet.createRandom(), stranger = ethers.Wallet.createRandom();
-const ESCROW = "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0", EVALUATOR = "0x0348d816f1F131AcCE179b113c9b75A552483a25";
+const ESCROW = "0x15C790fb445dc8Ed00aca65e424e26CDeB1999A0", EVALUATOR = "0x2731208Cccd0960C3633dDCC3beeD056b46067cF";
 const now = () => Math.floor(Date.now() / 1000);
 
 // mock chain: jobs the test "creates"
@@ -57,7 +57,9 @@ test("canonical JSON is key-order independent", () => {
 test("manifest: old evaluators keep the old bytes, new ones bind chain, evaluator and job", () => {
   const p = { jobId: "8", checklistHash, itemHashes: [ethers.id("a"), ethers.id("b")] };
   const old = ethers.AbiCoder.defaultAbiCoder().encode(["bytes32", "bytes32[]"], [p.checklistHash, p.itemHashes]);
-  for (const evaluator of [EVALUATOR, ...LEGACY_EVALUATORS]) assert.equal(encodeManifest(ethers, { ...p, evaluator }), old);
+  assert.equal(LEGACY_EVALUATORS.length, 2);
+  assert.ok(!LEGACY_EVALUATORS.includes(EVALUATOR.toLowerCase())); // new cases use the bound manifest
+  for (const evaluator of LEGACY_EVALUATORS) assert.equal(encodeManifest(ethers, { ...p, evaluator }), old);
   const evaluator = "0x1111111111111111111111111111111111111111", base = encodeManifest(ethers, { ...p, evaluator });
   for (const change of [{ jobId: "9" }, { chainId: 30 }, { evaluator: "0x2222222222222222222222222222222222222222" }, { itemHashes: [...p.itemHashes].reverse() }])
     assert.notEqual(encodeManifest(ethers, { ...p, evaluator, ...change }), base);
